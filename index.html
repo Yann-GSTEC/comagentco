@@ -1609,9 +1609,8 @@ function drawRichCellText(doc, linesOut, x, y, lineHeight, baseFontSize, baseCol
   doc.setTextColor(baseColorRgb[0], baseColorRgb[1], baseColorRgb[2]);
 }
 function computeLineButtonsHeight(line){
-  // Boutons de liens (fiche technique/notice/photo) désactivés à l'export PDF sur demande — les liens
-  // restent enregistrés sur les tarifs, mais ne s'affichent plus sur le devis imprimé.
-  return 0;
+  // Boutons de liens cliquables (fiche technique / notice / photo) sous la désignation dans le PDF du devis
+  return (line && (line.ficheTechniqueUrl || line.noticeUrl || line.photoUrl)) ? 4.8 : 0;
 }
 function drawDevisLineLinkButtons(doc, cellX, cellWidth, y, line){
   const buttons = [];
@@ -8190,6 +8189,36 @@ function openImportModal(defaultTarget){
     </div>
   `);
 }
+/* ---- Import d'un tarif FAB-DIS (onglets B01_COMMERCE + B03_MEDIA) vers le tableau d'import classique ---- */
+function fabdisToImportRows(wb){
+  const sheet = n=>XLSX.utils.sheet_to_json(wb.Sheets[n], {header:1, raw:true, defval:''});
+  const com = sheet('B01_COMMERCE'), med = sheet('B03_MEDIA');
+  const hc = com[0].map(h=>String(h).trim().toUpperCase()), hm = med[0].map(h=>String(h).trim().toUpperCase());
+  const ci = k=>hc.indexOf(k), mi = k=>hm.indexOf(k);
+  const urlOf = r=>String(r[mi('MURL')]||r[mi('MURLT')]||'').trim().replace(/ /g,'%20');
+  const media = {};   // référence -> {fiche, notice, photo}
+  med.slice(1).forEach(r=>{
+    const ref = String(r[mi('REFCIALE')]).trim(); if(!ref) return;
+    const t = String(r[mi('MTYP')]).trim().toUpperCase(), u = urlOf(r); if(!u) return;
+    const m = media[ref] || (media[ref] = {});
+    if(t==='FICHE' && !m.fiche) m.fiche = u;
+    else if(t==='NOTICE' && !m.notice) m.notice = u;
+    else if(t==='PHOTO' && !m.photo) m.photo = u;       // première photo (MNUM le plus bas, dans l'ordre du fichier)
+  });
+  const num = v=>{ const n = parseFloat(String(v).replace(',','.')); return isNaN(n) ? '' : String(n).replace('.',','); };
+  const rows = [['Référence','Désignation','Prix catalogue','Famille','Sous-famille','Complément info','Éco-participation','Fiche technique','Notice','Photo']];
+  let nbFiche=0, nbNotice=0, nbPhoto=0, n=0;
+  com.slice(1).forEach(r=>{
+    const ref = String(r[ci('REFCIALE')]).trim(); if(!ref) return;
+    const m = media[ref] || {};
+    if(m.fiche) nbFiche++; if(m.notice) nbNotice++; if(m.photo) nbPhoto++; n++;
+    const lib = String(r[ci('LIBELLE80')]||r[ci('LIBELLE40')]||r[ci('LIBELLE240')]||'').trim();
+    rows.push([ref, lib, num(r[ci('TARIF')]), String(r[ci('MKT2L')]||'').trim(), String(r[ci('GAMME')]||'').trim(), '', '', m.fiche||'', m.notice||'', m.photo||'']);
+  });
+  let marque = '';
+  try{ const cart = XLSX.utils.sheet_to_json(wb.Sheets['B00_CARTOUCHE'], {defval:''})[0]; marque = cart ? (cart.FABRICANT||cart.CARMARQUE||'') : ''; }catch(e){}
+  return {rows, nbArticles:n, nbFiche, nbNotice, nbPhoto, marque};
+}
 function handleImportFile(evt){
   const file = evt.target.files[0];
   if(!file) return;
@@ -8206,7 +8235,20 @@ function handleImportFile(evt){
     reader.onload = (e)=>{
       try{
         const data = new Uint8Array(e.target.result);
-        const wb = XLSX.read(data, {type:'array'});
+        let wb = XLSX.read(data, {type:'array', bookSheets:true});
+        if(wb.SheetNames.includes('B01_COMMERCE') && wb.SheetNames.includes('B03_MEDIA')){
+          // Fichier tarif au format FAB-DIS (standard des fabricants) : on lit le commerce et les médias
+          wb = XLSX.read(data, {type:'array', sheets:['B00_CARTOUCHE','B01_COMMERCE','B03_MEDIA']});
+          const fab = fabdisToImportRows(wb);
+          importParsedRows = fab.rows;
+          document.getElementById('imp_zoneText').innerHTML = `✔ ${escapeHtml(file.name)}<br><span class="helper">Tarif au format FAB-DIS reconnu : ${fab.nbArticles} article(s), ${fab.nbFiche} fiche(s) technique(s), ${fab.nbNotice} notice(s), ${fab.nbPhoto} photo(s) (liens cliquables dans les devis PDF).</span>`;
+          const sel = document.getElementById('imp_brand');
+          const mk = (fab.marque||'').toLowerCase().split(/\s+/)[0];
+          if(sel && mk){ const b = visibleBrands().find(x=>String(x.name||'').toLowerCase().includes(mk)); if(b) sel.value = b.id; }
+          renderImportMapping();
+          return;
+        }
+        wb = XLSX.read(data, {type:'array'});
         const firstSheet = wb.Sheets[wb.SheetNames[0]];
         const rows = XLSX.utils.sheet_to_json(firstSheet, {header:1, raw:false, defval:''});
         importParsedRows = rows.filter(r=>r.some(cell=>String(cell).trim()!==''));
