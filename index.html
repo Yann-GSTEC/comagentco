@@ -12779,7 +12779,7 @@ async function exportDevisPdf(id, mode){
       const btnHeight = computeLineButtonsHeight(line);
       const hasFormatting = line.designation && /[<]/.test(line.designation);
       if(!hasFormatting && btnHeight===0) return;
-      const runs = hasFormatting ? parseRichRuns(line.designation) : [];
+      const runs = line.designation ? parseRichRuns(line.designation) : [];
       const pad = data.cell.styles.cellPadding || {top:2.6,left:2.6,right:2.6};
       const padLeft = (typeof pad==='object') ? (pad.left||2.6) : pad;
       const padRight = (typeof pad==='object') ? (pad.right!=null?pad.right:padLeft) : pad;
