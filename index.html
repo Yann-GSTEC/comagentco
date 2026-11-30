@@ -1610,13 +1610,30 @@ function drawRichCellText(doc, linesOut, x, y, lineHeight, baseFontSize, baseCol
 }
 function computeLineButtonsHeight(line){
   // Boutons de liens cliquables (fiche technique / notice / photo) sous la désignation dans le PDF du devis
-  return (line && (line.ficheTechniqueUrl || line.noticeUrl || line.photoUrl)) ? 4.8 : 0;
+  const L = resolveLineLinks(line);
+  return (L.fiche || L.notice || L.photo) ? 4.8 : 0;
+}
+/* Liens d'une ligne : ceux de la ligne, sinon ceux du tarif correspondant (ligne créée avant l'import des médias) */
+function resolveLineLinks(line){
+  if(!line || line.isTitleLine) return {};
+  let t = null;
+  if(!(line.ficheTechniqueUrl && line.noticeUrl && line.photoUrl)){
+    t = (line.tarifId && state.tarifs.find(x=>x.id===line.tarifId)) ||
+        (line.reference && state.tarifs.find(x=>x.brandId===line.brandId && String(x.reference).trim().toLowerCase()===String(line.reference).trim().toLowerCase())) || null;
+  }
+  const enc = u=>String(u||'').trim().replace(/ /g,'%20');
+  return {
+    fiche: enc(line.ficheTechniqueUrl || (t&&t.ficheTechniqueUrl)),
+    notice: enc(line.noticeUrl || (t&&t.noticeUrl)),
+    photo: enc(line.photoUrl || (t&&t.photoUrl))
+  };
 }
 function drawDevisLineLinkButtons(doc, cellX, cellWidth, y, line){
   const buttons = [];
-  if(line.ficheTechniqueUrl) buttons.push({label:'Fiche technique', url:line.ficheTechniqueUrl, color:[47,111,189]});
-  if(line.noticeUrl) buttons.push({label:'Notice', url:line.noticeUrl, color:[184,134,59]});
-  if(line.photoUrl) buttons.push({label:'Photo', url:line.photoUrl, color:[175,75,61]});
+  const L = resolveLineLinks(line);
+  if(L.fiche) buttons.push({label:'Fiche technique', url:L.fiche, color:[47,111,189]});
+  if(L.notice) buttons.push({label:'Notice', url:L.notice, color:[184,134,59]});
+  if(L.photo) buttons.push({label:'Photo', url:L.photo, color:[175,75,61]});
   if(buttons.length===0) return;
   const fs = 7, padX = 2.4, gap = 2.5, h = 4.8;
   doc.setFontSize(fs);
