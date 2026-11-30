@@ -2065,6 +2065,7 @@ async function loadAll(){
   safeBootStep('contacts clients', ensureClientContactsMigrated);
   safeBootStep('numéros de version', repairMangledVersionNumbers);
   safeBootStep('emails', migrateLowercaseEmails);
+  safeBootStep('règles MIIDEX', seedMiidexRules);
   safeBootStep('tri des fournisseurs', ()=>{ sortBrands(); persist('brands'); });
   render();
   bootDone = true;
@@ -2123,6 +2124,21 @@ async function disableFolderOnly(){
   ['brands','clients','tarifs','listesPrixNets','prixNetListes','devis','devisTemplates','commerciaux','devisAttachments','trash','settings','paramLists','commissions','caVva','dashboardLayout','rapportLayout'].forEach(k=>{ if(state[k]!==undefined) persist(k); });
   showToast("Mode « dossier uniquement » désactivé : le navigateur sert de nouveau de stockage en plus du dossier.");
   render();
+}
+/* Règles de commande/port de MIIDEX : appliquées une seule fois à la fiche du fournisseur MIIDEX (modifiables ensuite) */
+function seedMiidexRules(){
+  let changed = false;
+  state.brands.forEach(b=>{
+    if(b.miidexRulesSeeded || String(b.name||'').trim().toLowerCase()!=='miidex') return;
+    b.minCommande = 50;
+    b.francoPort = 150;
+    b.fraisPortPaliers = [{id:uid(),seuil:80,frais:20},{id:uid(),seuil:150,frais:6.5}];
+    b.fraisChantier = 25;
+    b.fraisAuto = true;
+    b.miidexRulesSeeded = true;
+    changed = true;
+  });
+  if(changed) persist('brands');
 }
 /* ---- Garde-fous de démarrage : jamais de page blanche sans explication ---- */
 let bootDone = false;
@@ -3262,6 +3278,7 @@ function openBrandForm(id){
   };
   brandFormTab = 'identification';
   brandFrancoRulesDraft = JSON.parse(JSON.stringify((b && b.francoRules) || []));
+  brandPaliersDraft = JSON.parse(JSON.stringify((b && b.fraisPortPaliers) || []));
   brandFrancoBrandId = b ? b.id : null;
   brandDraftContacts = b && b.contacts ? JSON.parse(JSON.stringify(b.contacts)).map(normalizeBrandContact) : [];
   const civOpts = civiliteOptions();
@@ -3323,7 +3340,8 @@ function openBrandForm(id){
         <div class="field" id="brandColorWrap" style="margin-top:16px;">${renderBrandColorUI()}</div>
         <div class="field" style="margin-top:16px;">
           <label>Commentaire à intégrer dans les devis <span class="helper" style="display:inline;">(imprimé sur les devis de ce fournisseur, sous les lignes)</span></label>
-          <textarea id="f_commentaire" rows="4" placeholder="Ex. conditions de garantie, délais de livraison, mentions spécifiques au fournisseur…">${b?escapeHtml(b.commentaire||''):''}</textarea>
+          <div class="rich-editable" contenteditable="true" id="f_commentaire" data-placeholder="Ex. conditions de garantie, délais de livraison, mentions spécifiques au fournisseur…" onpaste="handleRichPaste(event)" style="border:1px solid var(--line);border-radius:7px;min-height:90px;padding:9px 11px;background:#fff;">${b?clientNotesToHtml(b.commentaire||''):''}</div>
+          <div class="helper">Sélectionnez du texte pour le mettre en gras, changer sa taille, sa couleur ou le surligner (comme dans les autres zones de commentaire).</div>
         </div>
       </div>
 
@@ -3345,6 +3363,15 @@ function openBrandForm(id){
           <div class="field" style="max-width:220px;"><label>Frais de port (€ HT)</label><input type="number" id="f_fraisPort" min="0" step="0.01" value="${b&&b.fraisPort?b.fraisPort:''}" placeholder="Ex. 25"></div>
           <div class="field"><div class="helper" style="margin-top:22px;">Franco « général » : s'applique aux articles qui ne correspondent à aucune règle ci-dessous. Si le total HT d'un devis est inférieur au franco, une alerte propose d'ajouter les frais de port.</div></div>
         </div>
+        <div class="section-title" style="margin-top:14px;">Minimum de commande et règles automatiques</div>
+        <div class="field-row">
+          <div class="field" style="max-width:220px;"><label>Minimum de commande (€ HT)</label><input type="number" id="f_minCommande" min="0" step="0.01" value="${b&&b.minCommande?b.minCommande:''}" placeholder="Ex. 50"></div>
+          <div class="field" style="max-width:260px;"><label>Livraison chantier (DROP) — forfait (€ HT)</label><input type="number" id="f_fraisChantier" min="0" step="0.01" value="${b&&b.fraisChantier?b.fraisChantier:''}" placeholder="Ex. 25"></div>
+          <div class="field"><div class="helper" style="margin-top:22px;">Le minimum de commande déclenche une alerte dans le devis s'il n'est pas atteint. Le forfait DROP s'ajoute aux frais de port applicables, quand le devis est coché « Livraison chantier (DROP) ».</div></div>
+        </div>
+        <div class="field" style="margin-bottom:6px;"><div class="helper" style="margin-bottom:4px;"><strong>Frais de port par paliers</strong> (facultatif) — ex. moins de 80 € HT : 20 € ; moins de 150 € HT : 6,50 €. Au-delà du franco général : franco de port.</div>
+          <div id="brandPaliersBox">${renderBrandPaliers()}</div></div>
+        <label style="display:flex;align-items:center;gap:8px;margin:8px 0 12px;cursor:pointer;font-weight:600;"><input type="checkbox" id="f_fraisAuto" style="width:auto;" ${b&&b.fraisAuto?'checked':''}> Appliquer automatiquement ces règles dans les devis <span class="helper" style="display:inline;font-weight:400;">(les lignes « Frais de port » et « DROP » sont ajoutées et mises à jour toutes seules)</span></label>
         <div class="section-title" style="margin-top:14px;">Franco par type d'articles <span class="helper" style="display:inline;">(facultatif — ex. prises 350 €, coffrets 850 €)</span></div>
         <div id="brandFrancoRulesBox">${renderBrandFrancoRules()}</div>
       </div>
@@ -3518,6 +3545,10 @@ function saveBrand(id){
     name,
     hidden: !!(document.getElementById('f_hidden')||{}).checked,
     tauxCommission: parseFloat(document.getElementById('f_tauxCommission').value)||0,
+    minCommande: parseFloat(document.getElementById('f_minCommande').value)||0,
+    fraisChantier: parseFloat(document.getElementById('f_fraisChantier').value)||0,
+    fraisAuto: !!document.getElementById('f_fraisAuto').checked,
+    fraisPortPaliers: brandPaliersDraft.filter(p=>p.seuil>0).sort((a,b)=>a.seuil-b.seuil),
     francoPort: parseFloat(document.getElementById('f_francoPort').value)||0,
     fraisPort: parseFloat(document.getElementById('f_fraisPort').value)||0,
     francoRules: brandFrancoRulesDraft.filter(r=>r.francoPort>0 && (r.famille||r.sousFamille||(r.motsCles||'').trim())),
@@ -3537,7 +3568,7 @@ function saveBrand(id){
     emailExportDevis: document.getElementById('f_emailExport').value.trim(),
     departementsRepresentes: Array.from(document.querySelectorAll('.f_brandDept:checked')).map(el=>el.value),
     commentaireIdentification: document.getElementById('f_commentaireId').value.trim(),
-    commentaire: document.getElementById('f_commentaire').value.trim(),
+    commentaire: (()=>{ const h = cleanRichHtml(document.getElementById('f_commentaire').innerHTML); return stripHtml(h).trim() ? h : ''; })(),
     emailSignature: (document.getElementById('f_emailSignatureRich').innerText || '').trim().replace(/\n{2,}/g, '\n'),
     emailSignatureHtml: document.getElementById('f_emailSignatureRich').innerHTML.trim(),
     logo: pendingLogoData || null,
@@ -11112,45 +11143,120 @@ function francoRuleForLine(brand, line){
   });
   return best;
 }
+let brandPaliersDraft = [];
+function renderBrandPaliers(){
+  return `${brandPaliersDraft.map((p,i)=>`
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:6px;flex-wrap:wrap;">
+      <span>Commande inférieure à</span>
+      <input type="number" min="0" step="0.01" style="width:110px;" value="${p.seuil||''}" placeholder="80" onchange="brandPaliersDraft[${i}].seuil=parseFloat(this.value)||0">
+      <span>€ HT : frais de port</span>
+      <input type="number" min="0" step="0.01" style="width:110px;" value="${p.frais||''}" placeholder="20" onchange="brandPaliersDraft[${i}].frais=parseFloat(this.value)||0">
+      <span>€ HT</span>
+      <button type="button" class="btn btn-sm btn-ghost btn-danger" onclick="brandPaliersDraft.splice(${i},1);refreshBrandPaliers();" title="Supprimer ce palier">✕</button>
+    </div>`).join('')}
+    <button type="button" class="btn btn-sm" onclick="brandPaliersDraft.push({id:uid(),seuil:0,frais:0});refreshBrandPaliers();">+ Ajouter un palier</button>`;
+}
+function refreshBrandPaliers(){ const box=document.getElementById('brandPaliersBox'); if(box) box.innerHTML = renderBrandPaliers(); }
+/* Frais de port applicables à un sous-total (groupe « général » du fournisseur) : paliers s'ils existent, sinon forfait */
+function brandFraisPortFor(b, subtotal){
+  const franco = b.francoPort||0;
+  if(franco>0 && subtotal>=franco) return 0;
+  const tiers = (b.fraisPortPaliers||[]).filter(p=>p.seuil>0).sort((x,y)=>x.seuil-y.seuil);
+  const t = tiers.find(p=>subtotal < p.seuil);
+  if(t) return t.frais||0;
+  return (franco>0 && subtotal<franco) ? (b.fraisPort||0) : 0;
+}
+const isFeeLine = l => !!(l.isFraisPort || l.isFraisChantier);
+function brandDevisCalc(b){
+  // Analyse des lignes d'un fournisseur dans le devis en cours : franco par groupe, frais de port, minimum
+  const lines = (draft.lines||[]).filter(l=>!l.isTitleLine && !isFeeLine(l) && l.brandId===b.id);
+  const groups = {};
+  lines.forEach(l=>{
+    const rule = francoRuleForLine(b, l);
+    const key = rule ? rule.id : '__general';
+    if(!groups[key]) groups[key] = {rule, subtotal:0};
+    groups[key].subtotal += lineTotalHT(l, draft.destinataire);
+  });
+  const below = [];
+  Object.values(groups).forEach(g=>{
+    const franco = g.rule ? g.rule.francoPort : b.francoPort;
+    const frais = g.rule ? (g.rule.fraisPort||b.fraisPort||0) : brandFraisPortFor(b, g.subtotal);
+    if(franco>0 && g.subtotal < franco) below.push({label: g.rule ? (g.rule.libelle||'Type d\'articles') : (b.francoRules&&b.francoRules.length?'Autres articles':''), subtotal:g.subtotal, franco, frais});
+  });
+  const total = lines.reduce((a,l)=>a+lineTotalHT(l, draft.destinataire),0);
+  return { lines, below, frais: below.length ? Math.max(...below.map(x=>x.frais)) : 0, total };
+}
 function devisFrancoAlerts(){
   // Une alerte par fournisseur : pour chaque type d'articles (règle du fournisseur, ou franco général) dont le
   // franco n'est pas atteint. Aucune alerte si des frais de port ont déjà été ajoutés pour le fournisseur.
   if(draft.isTemplate) return [];
   const result = [];
-  const brandIds = [...new Set((draft.lines||[]).filter(l=>!l.isTitleLine && !l.isFraisPort && l.brandId).map(l=>l.brandId))];
+  const brandIds = [...new Set((draft.lines||[]).filter(l=>!l.isTitleLine && !isFeeLine(l) && l.brandId).map(l=>l.brandId))];
   brandIds.forEach(bid=>{
     const b = state.brands.find(x=>x.id===bid);
     if(!b) return;
-    if((draft.lines||[]).some(l=>l.isFraisPort && l.brandId===bid)) return;
-    const groups = {}; // clé = id de règle ou '__general'
-    (draft.lines||[]).filter(l=>!l.isTitleLine && !l.isFraisPort && l.brandId===bid).forEach(l=>{
-      const rule = francoRuleForLine(b, l);
-      const key = rule ? rule.id : '__general';
-      if(!groups[key]) groups[key] = {rule, subtotal:0};
-      groups[key].subtotal += lineTotalHT(l, draft.destinataire);
-    });
-    const below = [];
-    Object.values(groups).forEach(g=>{
-      const franco = g.rule ? g.rule.francoPort : b.francoPort;
-      const frais = g.rule ? (g.rule.fraisPort||b.fraisPort||0) : (b.fraisPort||0);
-      if(franco>0 && g.subtotal < franco) below.push({label: g.rule ? (g.rule.libelle||'Type d\'articles') : (b.francoRules&&b.francoRules.length?'Autres articles':''), subtotal:g.subtotal, franco, frais});
-    });
-    if(below.length) result.push({brand:b, below, frais: Math.max(...below.map(x=>x.frais))});
+    const calc = brandDevisCalc(b);
+    const hasPort = (draft.lines||[]).some(l=>l.isFraisPort && l.brandId===bid);
+    const minKo = b.minCommande>0 && calc.total < b.minCommande;
+    const portKo = !hasPort && calc.below.length>0;
+    const needDrop = !!(draft.livraisonChantier && b.fraisChantier>0 && !(draft.lines||[]).some(l=>l.isFraisChantier && l.brandId===bid));
+    if(minKo || portKo || needDrop) result.push({brand:b, below: portKo?calc.below:[], frais: portKo?calc.frais:0, minKo, total:calc.total, needDrop});
   });
   return result;
 }
+/* Mise à jour automatique des lignes « Frais de port » et « DROP » pour les fournisseurs en mode automatique */
+function syncAutoFrais(){
+  if(!draft || draft.isTemplate || !Array.isArray(draft.lines)) return;
+  const brandIds = [...new Set(draft.lines.filter(l=>!l.isTitleLine && !isFeeLine(l) && l.brandId).map(l=>l.brandId))];
+  const autoIds = new Set();
+  brandIds.forEach(bid=>{
+    const b = state.brands.find(x=>x.id===bid);
+    if(!b || !b.fraisAuto) return;
+    autoIds.add(bid);
+    const calc = brandDevisCalc(b);
+    const manualPort = draft.lines.some(l=>l.isFraisPort && !l.autoFrais && l.brandId===bid);
+    const setAuto = (flag, ref, label, amount)=>{
+      const idx = draft.lines.findIndex(l=>l[flag] && l.autoFrais && l.brandId===bid);
+      if(amount>0){
+        if(idx>=0){ draft.lines[idx].prixUnitaire = amount; }
+        else draft.lines.push({ id:uid(), tarifId:null, brandId:bid, [flag]:true, autoFrais:true, reference:ref, designation:label, qty:1, prixUnitaire:amount, remisePct1:0, remisePct2:0, remisePct3:0, prixClient:0, prixNetApplied:false, prixNetTarget:null, netPriceOverride:null });
+      } else if(idx>=0) draft.lines.splice(idx,1);
+    };
+    if(!manualPort) setAuto('isFraisPort','PORT','Frais de port', calc.frais);
+    const dropWanted = draft.livraisonChantier ? (b.fraisChantier||0) : 0;
+    if(!draft.lines.some(l=>l.isFraisChantier && !l.autoFrais && l.brandId===bid)) setAuto('isFraisChantier','DROP','Livraison chantier (DROP)', dropWanted);
+  });
+  // Nettoie les lignes automatiques devenues orphelines (fournisseur sans ligne ou plus en mode automatique)
+  draft.lines = draft.lines.filter(l=>!(l.autoFrais && !autoIds.has(l.brandId)));
+}
 function devisFrancoAlertHtml(){
+  if(draft.isTemplate) return '';
+  const anyDrop = (draft.lines||[]).some(l=>!l.isTitleLine && !isFeeLine(l) && l.brandId && (state.brands.find(x=>x.id===l.brandId)||{}).fraisChantier>0);
+  const dropBox = anyDrop ? `<label style="display:flex;align-items:center;gap:8px;margin-top:12px;cursor:pointer;font-weight:600;"><input type="checkbox" style="width:auto;" ${draft.livraisonChantier?'checked':''} onchange="draft.livraisonChantier=this.checked;refreshDevisModal();"> Livraison chantier (DROP) <span class="helper" style="display:inline;font-weight:400;">— ajoute le forfait DROP du fournisseur en supplément des frais de port</span></label>` : '';
   const alerts = devisFrancoAlerts();
-  if(alerts.length===0) return '';
-  return alerts.map(a=>`
-    <div style="margin-top:12px;padding:10px 12px;border:1px solid #D9782D;border-left:4px solid #D9782D;border-radius:8px;background:#FFF6EC;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+  return dropBox + alerts.map(a=>`
+    ${a.minKo?`<div style="margin-top:12px;padding:10px 12px;border:1px solid #B3261E;border-left:4px solid #B3261E;border-radius:8px;background:#FDECEA;">
+      <strong>⛔ Minimum de commande non atteint — ${escapeHtml(a.brand.name)}</strong>
+      <div class="helper" style="margin-top:2px;">${fmtMoney(a.total)} pour un minimum de commande de ${fmtMoney(a.brand.minCommande)}.</div></div>`:''}
+    ${a.below.length?`<div style="margin-top:12px;padding:10px 12px;border:1px solid #D9782D;border-left:4px solid #D9782D;border-radius:8px;background:#FFF6EC;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
       <div style="flex:1;min-width:240px;">
         <strong>🚚 Franco de port non atteint — ${escapeHtml(a.brand.name)}</strong>
         ${a.below.map(x=>`<div class="helper" style="margin-top:2px;">${x.label?escapeHtml(x.label)+' : ':''}${fmtMoney(x.subtotal)} pour un franco de ${fmtMoney(x.franco)}.</div>`).join('')}
         <div class="helper" style="margin-top:4px;">${a.frais>0?`Pensez à ajouter les frais de port : <strong>${fmtMoney(a.frais)}</strong>.`:`Aucun montant de frais de port n'est renseigné sur la fiche de ce fournisseur.`}</div>
       </div>
       ${a.frais>0?`<button type="button" class="btn btn-sm btn-primary" onclick="addFraisPortLine('${a.brand.id}', ${a.frais})">+ Ajouter les frais de port</button>`:''}
-    </div>`).join('');
+    </div>`:''}
+    ${a.needDrop?`<div style="margin-top:12px;padding:10px 12px;border:1px solid #3E6FA6;border-left:4px solid #3E6FA6;border-radius:8px;background:#EEF4FB;display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+      <div style="flex:1;min-width:240px;"><strong>🏗 Livraison chantier (DROP) — ${escapeHtml(a.brand.name)}</strong>
+        <div class="helper" style="margin-top:2px;">Forfait de ${fmtMoney(a.brand.fraisChantier)} en supplément des frais de port.</div></div>
+      <button type="button" class="btn btn-sm btn-primary" onclick="addFraisChantierLine('${a.brand.id}')">+ Ajouter le forfait DROP</button></div>`:''}
+  `).join('');
+}
+function addFraisChantierLine(brandId){
+  const b = state.brands.find(x=>x.id===brandId); if(!b) return;
+  draft.lines.push({ id:uid(), tarifId:null, brandId, isFraisChantier:true, reference:'DROP', designation:'Livraison chantier (DROP)', qty:1, prixUnitaire:b.fraisChantier||0, remisePct1:0, remisePct2:0, remisePct3:0, prixClient:0, prixNetApplied:false, prixNetTarget:null, netPriceOverride:null });
+  refreshDevisModal();
+  showToast(`Forfait DROP ${b.name} ajouté (${fmtMoney(b.fraisChantier||0)}).`);
 }
 function addFraisPortLine(brandId, montant){
   const b = state.brands.find(x=>x.id===brandId);
@@ -11253,6 +11359,7 @@ function refreshDevisLinePrices(){
 function refreshDevisModal(){
   const box = document.getElementById('modalBox');
   if(!box) return;
+  try{ syncAutoFrais(); }catch(e){ console.error('syncAutoFrais', e); }
   const scrollEl = box.querySelector('.modal-body');
   const scrollTop = scrollEl ? scrollEl.scrollTop : 0;
   box.innerHTML = devisFormHtml();
@@ -11293,7 +11400,7 @@ function applyInstallerNetPrices(){
   if(!draft || draft.isTemplate || !Array.isArray(draft.lines)) return res;
   const inst = draft.installateurId;
   draft.lines.forEach(l=>{
-    if(l.isTitleLine || l.isFraisPort || l.isEcoPart || !l.reference || !l.brandId) return;
+    if(l.isTitleLine || l.isFraisPort || l.isFraisChantier || l.isEcoPart || !l.reference || !l.brandId) return;
     if(l.prixClientAuto){ l.prixClient = 0; l.prixClientAuto = false; delete l.prixClientListe; }
     if(!inst) return;
     if(l.prixClientManual || l.prixClient>0 || l.margeTarget!=null) return;
@@ -12697,20 +12804,19 @@ async function exportDevisPdf(id, mode){
     finalY += legalBoxH + 5;
   }
 
-  if(soleBrand && soleBrand.commentaire){
-    const split = doc.splitTextToSize(soleBrand.commentaire, RIGHT-LEFT);
-    ensureRoom(split.length*4 + 4);
-    doc.setFont('helvetica','italic'); doc.setFontSize(8); doc.setTextColor(110);
-    doc.text(split, LEFT, finalY);
-    finalY += split.length*4 + 4;
-  }
-  otherBrandComments.forEach(b=>{
-    const split = doc.splitTextToSize(`${b.name} — ${b.commentaire}`, RIGHT-LEFT);
-    ensureRoom(split.length*4 + 4);
-    doc.setFont('helvetica','italic'); doc.setFontSize(8); doc.setTextColor(110);
-    doc.text(split, LEFT, finalY);
-    finalY += split.length*4 + 4;
-  });
+  // Commentaire fournisseur : texte enrichi (gras, couleur, surlignage, taille) reproduit dans le PDF
+  const drawBrandComment = (prefix, html)=>{
+    let runs = parseRichRuns(clientNotesToHtml(html));
+    if(prefix) runs = [{text:prefix}].concat(runs);
+    if(!runs.length) return;
+    const lines = wrapRunsToWidth(doc, runs, RIGHT-LEFT, 8);
+    const lh = 4;
+    ensureRoom(lines.length*lh + 4);
+    drawRichCellText(doc, lines, LEFT, finalY + 3, lh, 8, [110,110,110], null);
+    finalY += lines.length*lh + 4;
+  };
+  if(soleBrand && soleBrand.commentaire) drawBrandComment('', soleBrand.commentaire);
+  otherBrandComments.forEach(b=>drawBrandComment(b.name+' — ', b.commentaire));
 
   /* ---------- Ligne "Merci de..." + Total HT (encadré, bien visible) ---------- */
   const totalLabel = 'TOTAL NET HT :';
