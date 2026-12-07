@@ -3346,6 +3346,7 @@ function openBrandForm(id){
   };
   brandFormTab = 'identification';
   brandFrancoRulesDraft = JSON.parse(JSON.stringify((b && b.francoRules) || []));
+  brandRemiseRulesDraft = JSON.parse(JSON.stringify((b && b.remiseMaxiRules) || []));
   brandPaliersDraft = JSON.parse(JSON.stringify((b && b.fraisPortPaliers) || []));
   brandFrancoBrandId = b ? b.id : null;
   brandDraftContacts = b && b.contacts ? JSON.parse(JSON.stringify(b.contacts)).map(normalizeBrandContact) : [];
@@ -3356,6 +3357,8 @@ function openBrandForm(id){
       <button type="button" class="brand-form-tab active" data-tab="identification" onclick="switchBrandFormTab('identification')">Identification</button>
       <button type="button" class="brand-form-tab" data-tab="contacts" onclick="switchBrandFormTab('contacts')">Contacts</button>
       <button type="button" class="brand-form-tab" data-tab="devis" onclick="switchBrandFormTab('devis')">Informations du devis</button>
+      <button type="button" class="brand-form-tab" data-tab="validite" onclick="switchBrandFormTab('validite')">Validité devis</button>
+      <button type="button" class="brand-form-tab" data-tab="tarifs" onclick="switchBrandFormTab('tarifs')">Tarifs</button>
       <button type="button" class="brand-form-tab" data-tab="fraisport" onclick="switchBrandFormTab('fraisport')">Frais de port</button>
       <button type="button" class="brand-form-tab" data-tab="departements" onclick="switchBrandFormTab('departements')">Départements représentés</button>
       <button type="button" class="brand-form-tab" data-tab="signature" onclick="switchBrandFormTab('signature')">Signature de mail</button>
@@ -3411,6 +3414,31 @@ function openBrandForm(id){
           <label>Commentaire à intégrer dans les devis <span class="helper" style="display:inline;">(imprimé sur les devis de ce fournisseur, sous les lignes)</span></label>
           <div class="rich-editable" contenteditable="true" id="f_commentaire" data-placeholder="Ex. conditions de garantie, délais de livraison, mentions spécifiques au fournisseur…" onpaste="handleRichPaste(event)" style="border:1px solid var(--line);border-radius:7px;min-height:90px;padding:9px 11px;background:#fff;">${b?clientNotesToHtml(b.commentaire||''):''}</div>
           <div class="helper">Sélectionnez du texte pour le mettre en gras, changer sa taille, sa couleur ou le surligner (comme dans les autres zones de commentaire).</div>
+        </div>
+      </div>
+
+      <div class="brand-form-panel" data-panel="validite" style="display:none;">
+        <div class="helper" style="margin-bottom:12px;">Surcharge, pour ce fournisseur uniquement, la validité par défaut appliquée aux nouveaux devis et marchés (réglage général dans Paramètres). Laissez vide pour continuer à utiliser le réglage général.</div>
+        <div class="field-row">
+          <div class="field"><label>Devis — validité (mois)</label><input type="number" id="f_validiteDevisMois" min="0" step="1" value="${b&&b.validiteDevisMois!=null?b.validiteDevisMois:''}" placeholder="Réglage général (${state.settings.validiteDevisMois!=null?state.settings.validiteDevisMois:2} mois)"></div>
+          <div class="field"><label>Marché — années supplémentaires jusqu'à fin décembre</label><input type="number" id="f_validiteMarcheAnnees" min="0" step="1" value="${b&&b.validiteMarcheAnneesSupp!=null?b.validiteMarcheAnneesSupp:''}" placeholder="Réglage général (${state.settings.validiteMarcheAnneesSupp||0})"></div>
+        </div>
+      </div>
+
+      <div class="brand-form-panel" data-panel="tarifs" style="display:none;">
+        <div class="field" style="margin-bottom:18px;">
+          <button type="button" class="btn" onclick="openBrandTarifsShortcut('${b?b.id:''}')" ${b?'':'disabled title="Enregistrez d\'abord ce fournisseur"'}>▤ Ouvrir les tarifs de ce fournisseur</button>
+        </div>
+        <div class="section-title" style="margin-top:0;">Remise maxi</div>
+        <div class="field-row">
+          <div class="field" style="max-width:220px;"><label>Remise maxi générale (%)</label><input type="number" id="f_remiseMaxi" min="0" max="100" step="0.01" value="${b&&b.remiseMaxi?b.remiseMaxi:''}" placeholder="Ex. 30"></div>
+          <div class="field"><div class="helper" style="margin-top:22px;">S'applique à tout article qui ne correspond à aucune règle par famille ci-dessous, pour les clients associés. Une alerte s'affiche dans le devis si la remise dépasse ce plafond.</div></div>
+        </div>
+        <div class="section-title" style="margin-top:14px;">Remises maxi par famille / sous-famille <span class="helper" style="display:inline;">(facultatif)</span></div>
+        <div id="brandRemiseRulesBox">${renderBrandRemiseRules()}</div>
+        <div class="field" style="margin-top:18px;">
+          <button type="button" class="btn btn-sm btn-brass" onclick="openRemiseMaxiClientAssign('${b?b.id:''}')" ${b?'':'disabled title="Enregistrez d\'abord ce fournisseur"'}>Associer à mes clients</button>
+          <div class="helper" style="margin-top:6px;">${b?rmAssignedClientsForBrand(b.id).length:0} société(s) actuellement associée(s) à la remise maxi de ce fournisseur.</div>
         </div>
       </div>
 
@@ -3653,6 +3681,10 @@ function saveBrand(id){
     francoPort: parseFloat(document.getElementById('f_francoPort').value)||0,
     fraisPort: parseFloat(document.getElementById('f_fraisPort').value)||0,
     francoRules: brandFrancoRulesDraft.filter(r=>r.francoPort>0 && (r.famille||r.sousFamille||(r.motsCles||'').trim())),
+    validiteDevisMois: (()=>{ const v=document.getElementById('f_validiteDevisMois').value; return v===''?null:(parseInt(v,10)||0); })(),
+    validiteMarcheAnneesSupp: (()=>{ const v=document.getElementById('f_validiteMarcheAnnees').value; return v===''?null:(parseInt(v,10)||0); })(),
+    remiseMaxi: parseFloat(document.getElementById('f_remiseMaxi').value)||0,
+    remiseMaxiRules: brandRemiseRulesDraft.filter(r=>r.remiseMaxi>0 && (r.famille||r.sousFamille)),
     contacts: brandDraftContacts.map(normalizeBrandContact).filter(p=>p.nom||p.prenom||p.fonction||p.portable||p.telephone||p.email||(p.commentaire||'').trim()),
     civilite: document.getElementById('f_civilite').value,
     prenom: document.getElementById('f_prenom').value.trim(),
@@ -7515,7 +7547,7 @@ function renderListesPrixNets(){
           ${listes.length===0?'<span class="helper">Aucune liste pour ce fournisseur — cliquez pour en créer une.</span>':listes.map(l=>{
             const nb = countsByListe.get(l.id)||0;
             const nbC = pnAssignedClientsForListe(l.id).length;
-            return `<span class="chip" style="background:var(--surface-2);color:var(--ink-soft);border:1px solid var(--line);cursor:pointer;" onclick="event.stopPropagation(); ui.pnView='detail'; ui.pnBrandFilter='${b.id}'; ui.pnListeFilter='${l.id}'; ui.pnSearch=''; render();" title="${nb} référence(s) · ${nbC} client(s)${listeDatesRangeLabel(l)?' · '+listeDatesRangeLabel(l):''}"><span class="sq" style="background:${brandBg(b.id)};color:${brandText(b.id)};"></span>${escapeHtml(l.nom)}${listeValidityBadgeHtml(l)}</span>`;
+            return `<span class="chip" style="background:var(--surface-2);color:var(--ink-soft);border:1px solid var(--line);cursor:pointer;" onclick="event.stopPropagation(); ui.pnView='detail'; ui.pnBrandFilter='${b.id}'; ui.pnListeFilter='${l.id}'; ui.pnSearch=''; render();" title="${nb} référence(s) · ${nbC} client(s)${listeDatesRangeLabel(l)?' · '+listeDatesRangeLabel(l):''}"><span class="sq" style="background:${brandBg(b.id)};color:${brandText(b.id)};"></span>${escapeHtml(l.nom)}${listeValidityBadgeHtml(l)} <a href="#" onclick="event.stopPropagation(); event.preventDefault(); openEditPrixNetListeModal('${l.id}');" title="Modifier cette liste" style="opacity:.7;">✎</a></span>`;
           }).join('')}
         </div>
       </div>`;
@@ -7550,17 +7582,16 @@ function renderListesPrixNetsDetail(){
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;align-items:center;">
     ${listes.map(l=>{
       const selected = l.id===ui.pnListeFilter;
-      return `<span class="chip" style="cursor:pointer;${selected?`background:#2977D9;color:#fff;`:`background:var(--surface-2);color:var(--ink-soft);`}" onclick="ui.pnListeFilter='${l.id}'; ui.pnSearch=''; render();">${escapeHtml(l.nom)}${listeValidityBadgeHtml(l)}</span>`;
+      return `<span class="chip" style="cursor:pointer;${selected?`background:#2977D9;color:#fff;`:`background:var(--surface-2);color:var(--ink-soft);`}" onclick="ui.pnListeFilter='${l.id}'; ui.pnSearch=''; render();">${escapeHtml(l.nom)}${listeValidityBadgeHtml(l)} <a href="#" onclick="event.stopPropagation(); event.preventDefault(); openEditPrixNetListeModal('${l.id}');" title="Modifier cette liste" style="opacity:.8;">✎</a></span>`;
     }).join('')}
     <button class="btn btn-sm btn-ghost" onclick="createPrixNetListe('${ui.pnBrandFilter}')">+ Nouvelle liste</button>
   </div>
   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <button class="btn btn-sm btn-brass" onclick="openPnClientAssign('${ui.pnListeFilter}')">Associer à des clients</button>
-      <button class="btn btn-sm btn-ghost" onclick="renamePrixNetListe('${ui.pnListeFilter}')">Renommer cette liste</button>
+      <button class="btn btn-sm btn-ghost" onclick="openEditPrixNetListeModal('${ui.pnListeFilter}')">✎ Modifier cette liste (nom, validité)</button>
       <button class="btn btn-sm btn-ghost" onclick="duplicatePrixNetListe('${ui.pnListeFilter}')" title="Crée une copie de cette liste (références et dates de validité), sans les clients associés">⧉ Dupliquer cette liste</button>
       <button class="btn btn-sm btn-ghost" onclick="copyPrixNetListeToTemplate('${ui.pnListeFilter}')" title="Crée un modèle de devis reprenant toutes les références de cette liste, avec leurs prix nets">📐 Copier en modèle de devis</button>
-      <button class="btn btn-sm btn-ghost" onclick="openListeDatesModal('${ui.pnListeFilter}')">📅 Dates de validité</button>
       <button class="btn btn-sm btn-ghost btn-danger" onclick="clearListePrixNets('${ui.pnListeFilter}')">Vider les références</button>
     </div>
     <button class="btn btn-sm btn-ghost btn-danger" onclick="deletePrixNetListeFromDetail('${ui.pnListeFilter}')">Supprimer cette liste</button>
@@ -10253,20 +10284,31 @@ const PDF_COLUMN_LABELS = [
 function endOfMonth(d){
   return new Date(d.getFullYear(), d.getMonth()+1, 0);
 }
-function defaultValidUntil(type, dateStr){
+function defaultValidUntil(type, dateStr, brandId){
   const base = new Date(dateStr || todayStr());
+  const b = brandId ? state.brands.find(x=>x.id===brandId) : null;
   let result;
   if(type==='Marché'){
-    // Fin décembre de l'année en cours + le nombre d'années supplémentaires configuré (0 par défaut)
-    const extraYears = state.settings.validiteMarcheAnneesSupp || 0;
+    // Fin décembre de l'année en cours + le nombre d'années supplémentaires configuré (0 par défaut) — le fournisseur peut surcharger ce réglage global
+    const extraYears = (b && b.validiteMarcheAnneesSupp!=null) ? b.validiteMarcheAnneesSupp : (state.settings.validiteMarcheAnneesSupp || 0);
     result = new Date(base.getFullYear()+extraYears, 11, 31);
   } else {
-    // Devis : N mois (configurable, 2 par défaut), arrondi à la fin de ce mois
-    const months = state.settings.validiteDevisMois!=null ? state.settings.validiteDevisMois : 2;
+    // Devis : N mois (configurable, 2 par défaut, surchargeable par fournisseur), arrondi à la fin de ce mois
+    const months = (b && b.validiteDevisMois!=null) ? b.validiteDevisMois : (state.settings.validiteDevisMois!=null ? state.settings.validiteDevisMois : 2);
     const plusN = new Date(base.getFullYear(), base.getMonth()+months, base.getDate());
     result = endOfMonth(plusN);
   }
   return result.toISOString().slice(0,10);
+}
+function devisValidityBrandId(){
+  if(draft && draft.filterBrandId) return draft.filterBrandId;
+  const ids = [...new Set(((draft&&draft.lines)||[]).map(l=>l.brandId))].filter(Boolean);
+  return ids.length===1 ? ids[0] : '';
+}
+function cloneValidityBrandId(d){
+  if(d.filterBrandId) return d.filterBrandId;
+  const ids = [...new Set((d.lines||[]).map(l=>l.brandId))].filter(Boolean);
+  return ids.length===1 ? ids[0] : '';
 }
 /* ============================= IMPORT D'UN DEVIS DEPUIS UN PDF (déjà exporté par ComAgentCo) ============================= */
 
@@ -11083,7 +11125,7 @@ function duplicateDraftDevis(){
   delete clone._legacyStatus;
   clone.date = todayStr();
   clone.createdAt = new Date().toISOString();
-  clone.validUntil = defaultValidUntil(clone.type||'Devis', clone.date);
+  clone.validUntil = defaultValidUntil(clone.type||'Devis', clone.date, cloneValidityBrandId(clone));
   clone.validUntilAuto = true;
   clone.suiviNotes = [];
   clone.versions = [];
@@ -11178,18 +11220,18 @@ function devisFormHtml(){
       <div class="devis-form-panel" data-panel="entete" style="display:${devisFormTab==='entete'?'block':'none'};">
       <div class="field-row" style="margin-bottom:20px;">
         <div class="field" style="max-width:140px;margin-bottom:0;"><label>Type de pièce</label>
-          <select id="d_type" onchange="draft.type=this.value; if(draft.isNew && !draft.numberEditedManually){draft.number=previewNextDevisNumber(draft.type);} if(draft.validUntilAuto!==false){draft.validUntil=defaultValidUntil(draft.type, draft.date);} refreshDevisModal();">
+          <select id="d_type" onchange="draft.type=this.value; if(draft.isNew && !draft.numberEditedManually){draft.number=previewNextDevisNumber(draft.type);} if(draft.validUntilAuto!==false){draft.validUntil=defaultValidUntil(draft.type, draft.date, devisValidityBrandId());} refreshDevisModal();">
             <option value="Devis" ${draft.type==='Devis'?'selected':''}>Devis</option>
             <option value="Marché" ${draft.type==='Marché'?'selected':''}>Marché</option>
           </select>
         </div>
         <div class="field" style="max-width:220px;margin-bottom:0;"><label>Fournisseur</label>
-          <select id="d_filterBrand" onchange="draft.filterBrandId=this.value; refreshDevisModal();">
+          <select id="d_filterBrand" onchange="draft.filterBrandId=this.value; if(draft.validUntilAuto!==false){draft.validUntil=defaultValidUntil(draft.type, draft.date, devisValidityBrandId());} refreshDevisModal();">
             <option value="" ${!draft.filterBrandId?'selected':''}>Tous les fournisseurs</option>
             ${visibleBrands(draft.filterBrandId).slice().sort((a,b)=>a.name.localeCompare(b.name)).map(b=>`<option value="${b.id}" ${draft.filterBrandId===b.id?'selected':''}>${escapeHtml(b.name)}</option>`).join('')}
           </select>
         </div>
-        <div class="field" style="max-width:170px;margin-bottom:0;"><label>Date</label><input type="date" id="d_date" value="${draft.date}" onchange="draft.date=this.value; if(draft.validUntilAuto!==false){draft.validUntil=defaultValidUntil(draft.type, draft.date);} applyInstallerNetPrices(); refreshDevisModal();"></div>
+        <div class="field" style="max-width:170px;margin-bottom:0;"><label>Date</label><input type="date" id="d_date" value="${draft.date}" onchange="draft.date=this.value; if(draft.validUntilAuto!==false){draft.validUntil=defaultValidUntil(draft.type, draft.date, devisValidityBrandId());} applyInstallerNetPrices(); refreshDevisModal();"></div>
         <div class="field" style="max-width:170px;margin-bottom:0;"><label>Validité</label><input type="date" id="d_validUntil" value="${draft.validUntil||''}" onchange="draft.validUntil=this.value; draft.validUntilAuto=false;"></div>
       </div>
 
@@ -11324,6 +11366,7 @@ function devisFormHtml(){
 /* ---- Franco de port par type d'articles (fiche fournisseur) ---- */
 let brandFrancoRulesDraft = [];
 let brandFrancoBrandId = null;
+let brandRemiseRulesDraft = [];
 function brandFrancoFamilyOptions(){
   const fam = new Set(), sous = new Set();
   if(brandFrancoBrandId){
@@ -11368,6 +11411,120 @@ function removeBrandFrancoRule(i){ brandFrancoRulesDraft.splice(i,1); refreshBra
 function setBrandFrancoRule(i, key, val){
   const r = brandFrancoRulesDraft[i]; if(!r) return;
   r[key] = (key==='francoPort'||key==='fraisPort') ? (parseFloat(val)||0) : (val||'').trim();
+}
+function renderBrandRemiseRules(){
+  const opts = brandFrancoFamilyOptions();
+  const rules = brandRemiseRulesDraft;
+  return `
+    <datalist id="dl_remiseFam">${opts.fam.map(x=>`<option value="${escapeHtml(x)}">`).join('')}</datalist>
+    <datalist id="dl_remiseSous">${opts.sous.map(x=>`<option value="${escapeHtml(x)}">`).join('')}</datalist>
+    ${rules.length===0?'<div class="helper" style="margin-bottom:8px;">Aucune règle par famille : la remise maxi générale ci-dessus s\'applique à tout le devis de ce fournisseur.</div>':''}
+    ${rules.map((r,i)=>`
+      <div style="border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:10px;background:var(--surface-2);">
+        <div class="field-row">
+          <div class="field"><label>Famille article</label><input type="text" list="dl_remiseFam" value="${escapeHtml(r.famille||'')}" placeholder="Code famille (facultatif)" onchange="setBrandRemiseRule(${i},'famille',this.value)"></div>
+          <div class="field"><label>Sous-famille</label><input type="text" list="dl_remiseSous" value="${escapeHtml(r.sousFamille||'')}" placeholder="Code sous-famille (facultatif)" onchange="setBrandRemiseRule(${i},'sousFamille',this.value)"></div>
+          <div class="field" style="max-width:150px;"><label>Remise maxi (%)</label><input type="number" min="0" max="100" step="0.01" value="${r.remiseMaxi||''}" placeholder="30" onchange="setBrandRemiseRule(${i},'remiseMaxi',this.value)"></div>
+          <div style="align-self:flex-end;margin-bottom:10px;"><button type="button" class="btn btn-sm btn-ghost btn-danger" onclick="removeBrandRemiseRule(${i})" title="Supprimer cette règle">✕</button></div>
+        </div>
+      </div>`).join('')}
+    <button type="button" class="btn btn-sm" onclick="addBrandRemiseRule()">+ Ajouter une règle par famille</button>`;
+}
+function refreshBrandRemiseRules(){ const box=document.getElementById('brandRemiseRulesBox'); if(box) box.innerHTML = renderBrandRemiseRules(); }
+function addBrandRemiseRule(){
+  brandRemiseRulesDraft.push({id:uid(), famille:'', sousFamille:'', remiseMaxi:0});
+  refreshBrandRemiseRules();
+}
+function removeBrandRemiseRule(i){ brandRemiseRulesDraft.splice(i,1); refreshBrandRemiseRules(); }
+function setBrandRemiseRule(i, key, val){
+  const r = brandRemiseRulesDraft[i]; if(!r) return;
+  r[key] = (key==='remiseMaxi') ? (parseFloat(val)||0) : (val||'').trim();
+}
+function openBrandTarifsShortcut(brandId){
+  if(!brandId) return;
+  closeModal();
+  ui.tarifsView = 'detail';
+  ui.tarifsBrandFilter = brandId;
+  ui.tarifsSearch = '';
+  ui.tarifsPage = 0;
+  setTab('tarifs');
+}
+let rmClientAssignSearch = '';
+let rmCurrentGroups = [];
+function openRemiseMaxiClientAssign(brandId){
+  if(!brandId) return;
+  const b = state.brands.find(x=>x.id===brandId);
+  rmClientAssignSearch = '';
+  openModal(`
+    <div class="modal-head"><h3>Associer "${escapeHtml(b?b.name:'')}" (remise maxi) à des clients</h3><button class="close-x" onclick="closeModal(); render();">✕</button></div>
+    <div class="modal-body">
+      <div class="helper" style="margin-bottom:12px;">Les sociétés cochées sont soumises à la remise maxi configurée pour ${escapeHtml(b?b.name:'')} : une alerte s'affiche dans le devis si la remise appliquée dépasse ce plafond (tous les contacts de la société sont associés ensemble).</div>
+      <div class="search-box" style="margin-bottom:12px;">
+        <span class="ic">⌕</span>
+        <input type="text" id="rmAssignSearch" placeholder="Rechercher une société, un nom… (ex. Rexel)" value="" oninput="rmClientAssignSearch=this.value; refreshRmClientAssignList('${brandId}');" autofocus>
+      </div>
+      <div id="rmAssignList" style="display:flex;flex-direction:column;gap:8px;max-height:420px;overflow-y:auto;">${renderRmClientAssignListItems(brandId)}</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-primary" onclick="closeModal(); render();">Fermer</button>
+    </div>
+  `, {lg:true});
+}
+function renderRmClientAssignListItems(brandId){
+  const q = rmClientAssignSearch.trim().toLowerCase();
+  const words = q.split(/\s+/).filter(Boolean);
+  const groups = pnCompanyGroups().filter(g=>{
+    if(words.length>0){
+      const hay = (g.label+' '+g.clients.map(c=>c.name).join(' ')).toLowerCase();
+      if(!words.every(w=>hay.includes(w))) return false;
+    }
+    return true;
+  });
+  rmCurrentGroups = groups;
+  if(state.clients.length===0) return '<div class="helper">Aucun client enregistré.</div>';
+  if(groups.length===0) return '<div class="helper">Aucune société ne correspond à cette recherche.</div>';
+  const allChecked = groups.every(g=>g.clients.every(c=>(c.remiseMaxiBrandIds||[]).includes(brandId)));
+  const selectAllRow = `
+    <label style="display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px;font-size:13px;cursor:pointer;background:var(--surface-2);">
+      <input type="checkbox" style="width:auto;" ${allChecked?'checked':''} onchange="rmBulkSetAssignment('${brandId}', this.checked)">
+      <span><strong>${allChecked?'Tout désélectionner':'Tout sélectionner'}</strong> — ${groups.length} société(s)${words.length?' pour ce filtre':''}</span>
+    </label>`;
+  return selectAllRow + groups.map((g,i)=>{
+    const checked = g.clients.every(c=>(c.remiseMaxiBrandIds||[]).includes(brandId));
+    return `
+    <label style="display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13.5px;cursor:pointer;">
+      <input type="checkbox" style="width:auto;" ${checked?'checked':''} onchange="rmToggleCompanyGroupIndex(${i}, '${brandId}', this.checked)">
+      <span>${escapeHtml(g.label)}${g.clients.length>1?` <span class="helper">(${g.clients.length} contacts)</span>`:''}</span>
+    </label>`;
+  }).join('');
+}
+function rmApplyBrandToClients(clients, brandId, checked){
+  clients.forEach(c=>{
+    c.remiseMaxiBrandIds = c.remiseMaxiBrandIds || [];
+    if(checked){ if(!c.remiseMaxiBrandIds.includes(brandId)) c.remiseMaxiBrandIds.push(brandId); }
+    else { c.remiseMaxiBrandIds = c.remiseMaxiBrandIds.filter(id=>id!==brandId); }
+  });
+}
+function rmToggleCompanyGroupIndex(i, brandId, checked){
+  const g = rmCurrentGroups[i];
+  if(!g) return;
+  rmApplyBrandToClients(g.clients, brandId, checked);
+  persist('clients');
+  refreshRmClientAssignList(brandId);
+}
+function rmBulkSetAssignment(brandId, checked){
+  let count = 0;
+  rmCurrentGroups.forEach(g=>{ rmApplyBrandToClients(g.clients, brandId, checked); count++; });
+  persist('clients');
+  refreshRmClientAssignList(brandId);
+  showToast(checked ? `${count} société(s) associée(s).` : `${count} société(s) dissociée(s).`);
+}
+function refreshRmClientAssignList(brandId){
+  const wrap = document.getElementById('rmAssignList');
+  if(wrap) wrap.innerHTML = renderRmClientAssignListItems(brandId);
+}
+function rmAssignedClientsForBrand(brandId){
+  return dedupeByCompany(state.clients.filter(c=>(c.remiseMaxiBrandIds||[]).includes(brandId)));
 }
 
 /* ---- Alerte franco dans le devis ---- */
@@ -12092,13 +12249,15 @@ function listeDatesRangeLabel(l){
   const to = l.dateValidite ? fmtDate(l.dateValidite) : '…';
   return `${from} → ${to}`;
 }
-function openListeDatesModal(listeId){
+function openListeDatesModal(listeId){ openEditPrixNetListeModal(listeId); }
+function openEditPrixNetListeModal(listeId){
   const l = state.prixNetListes.find(x=>x.id===listeId);
   if(!l) return;
   openModal(`
-    <div class="modal-head"><h3>Dates de validité — ${escapeHtml(l.nom)}</h3><button class="close-x" onclick="closeModal(); render();">✕</button></div>
+    <div class="modal-head"><h3>Modifier la liste — ${escapeHtml(l.nom)}</h3><button class="close-x" onclick="closeModal(); render();">✕</button></div>
     <div class="modal-body">
-      <div class="helper" style="margin-bottom:12px;">Ces dates déterminent la période pendant laquelle les prix de cette liste s'appliquent automatiquement dans les devis (comparées à la date du devis). Laissez un champ vide pour ne pas limiter la liste de ce côté.</div>
+      <div class="field"><label>Nom de la liste</label><input type="text" id="f_liste_nom" value="${escapeHtml(l.nom||'')}"></div>
+      <div class="helper" style="margin:12px 0;">Ces dates déterminent la période pendant laquelle les prix de cette liste s'appliquent automatiquement dans les devis (comparées à la date du devis). Laissez un champ vide pour ne pas limiter la liste de ce côté.</div>
       <div class="field-row">
         <div class="field"><label>Date d'application (début)</label><input type="date" id="f_liste_dateApplication" value="${l.dateApplication||''}"></div>
         <div class="field"><label>Date de validité (fin)</label><input type="date" id="f_liste_dateValidite" value="${l.dateValidite||''}"></div>
@@ -12113,9 +12272,11 @@ function openListeDatesModal(listeId){
 function saveListeDates(listeId){
   const l = state.prixNetListes.find(x=>x.id===listeId);
   if(!l) return;
+  const nomEl = document.getElementById('f_liste_nom');
   const app = document.getElementById('f_liste_dateApplication').value;
   const val = document.getElementById('f_liste_dateValidite').value;
   if(app && val && app>val){ showToast("La date d'application doit être antérieure ou égale à la date de validité."); return; }
+  if(nomEl){ const nom = nomEl.value.trim(); if(!nom){ showToast('Le nom de la liste est requis.'); return; } l.nom = nom; }
   l.dateApplication = app || '';
   l.dateValidite = val || '';
   persist('prixNetListes');
