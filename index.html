@@ -982,7 +982,8 @@ textarea{resize:none;overflow-y:hidden;}
 .helper{font-size:12px;color:var(--muted);margin-top:4px;}
 .section-title{font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);margin:22px 0 10px 0;}
 .section-title:first-child{margin-top:0;}
-.devis-form-panel[data-panel="entete"] .section-title{display:inline-block;background:#AFD22A;color:#1E2A2C;padding:5px 14px;border-radius:20px;}
+.devis-form-panel[data-panel="entete"] .section-title,
+.devis-form-panel[data-panel="articles"] .section-title{display:inline-block;background:#AFD22A;color:#1E2A2C;padding:5px 14px;border-radius:20px;}
 .divider{height:1px;background:var(--line);margin:18px 0;}
 
 .timeline{display:flex;flex-direction:column;gap:10px;}
@@ -1630,7 +1631,7 @@ function computeLineButtonsHeight(line){
 }
 /* Liens d'une ligne : ceux de la ligne, sinon ceux du tarif correspondant (ligne créée avant l'import des médias) */
 function resolveLineLinks(line){
-  if(!line || line.isTitleLine) return {};
+  if(!line || line.isTitleLine || line.isSubtotalLine) return {};
   let t = null;
   if(!(line.ficheTechniqueUrl && line.noticeUrl && line.photoUrl)){
     t = (line.tarifId && state.tarifs.find(x=>x.id===line.tarifId)) ||
@@ -8308,6 +8309,7 @@ function openTarifForm(id){
         <div class="field"><label>Code sous-famille article</label><input type="text" id="f_codeSousFamille" value="${t?escapeHtml(t.codeSousFamilleArticle||''):''}"></div>
       </div>
       <div class="field"><label>Complément info <span class="helper" style="display:inline;">(rappel affiché lors de l'ajout de cette référence dans un devis — n'apparaît jamais sur le PDF)</span></label><input type="text" id="f_complementInfo" value="${t?escapeHtml(t.complementInfo||''):''}" placeholder="Ex. Vérifier le délai fournisseur avant de confirmer"></div>
+      <div class="field"><label>Commentaire interne <span class="helper" style="display:inline;">(pré-rempli automatiquement sur les devis utilisant cette référence — n'apparaît jamais sur le PDF ni l'Excel)</span></label><input type="text" id="f_commentInterne" value="${t?escapeHtml(t.commentInterne||''):''}" placeholder="Ex. Toujours vérifier la couleur avec le client"></div>
       <div class="field"><label>Éco-participation (€) <span class="helper" style="display:inline;">— une ligne "Éco-participation" est ajoutée automatiquement sous cette référence dans les devis</span></label><input type="number" step="0.01" min="0" id="f_ecopart" value="${t&&t.ecopart?t.ecopart:''}" placeholder="Ex. 2.58"></div>
       <div class="field-row">
         <div class="field"><label>Lien fiche technique (URL) <span class="helper" style="display:inline;">— apparaît sous forme de bouton cliquable dans les devis PDF</span></label><input type="text" id="f_ficheTechniqueUrl" value="${t?escapeHtml(t.ficheTechniqueUrl||''):''}" placeholder="https://..."></div>
@@ -8376,6 +8378,7 @@ function saveTarif(id){
     codeFamilleArticle: document.getElementById('f_codeFamille').value.trim(),
     codeSousFamilleArticle: document.getElementById('f_codeSousFamille').value.trim(),
     complementInfo: document.getElementById('f_complementInfo').value.trim(),
+    commentInterne: document.getElementById('f_commentInterne').value.trim(),
     ecopart: parseFloat(document.getElementById('f_ecopart').value)||0,
     ficheTechniqueUrl: document.getElementById('f_ficheTechniqueUrl').value.trim(),
     noticeUrl: document.getElementById('f_noticeUrl').value.trim(),
@@ -10935,7 +10938,7 @@ function replaceDevisLineWithTarif(idx, tarifId){
   const pricing = computeLinePricing(t, draft.date);
   draft.lines[idx] = {
     id: line.id, tarifId:t.id, brandId:t.brandId, reference:t.reference, designation:t.designation,
-    qty: line.qty, complementInfo:t.complementInfo||'', ficheTechniqueUrl:t.ficheTechniqueUrl||'', noticeUrl:t.noticeUrl||'', photoUrl:t.photoUrl||'', ...pricing,
+    qty: line.qty, complementInfo:t.complementInfo||'', commentInterne:t.commentInterne||line.commentInterne||'', ficheTechniqueUrl:t.ficheTechniqueUrl||'', noticeUrl:t.noticeUrl||'', photoUrl:t.photoUrl||'', ...pricing,
     ecoPartLineId: line.ecoPartLineId, linkedToLineId: line.linkedToLineId,
   };
   applyInstallerNetPrices();
@@ -11249,6 +11252,81 @@ function duplicateDraftDevis(){
   refreshDevisModal();
   showToast(`Dupliqué en nouveau ${((clone.type||'Devis').toLowerCase())} (n° ${clone.number}) — pensez à Enregistrer.`, 4000);
 }
+/* Transforme les lignes d'un devis adressé à un distributeur en lignes « installateur » : le prix de
+   vente conseillé HT (repris de la liste de prix nets de l'installateur) devient le nouveau prix de
+   base de la ligne, et tous les éléments propres au distributeur (remises, prix d'achat, marge cible,
+   reprise automatique de prix net) sont réinitialisés pour que l'agent ressaisisse une marge vis-à-vis
+   de l'installateur. Les lignes de titre et de sous-total sont conservées telles quelles. */
+function installerLinesFromDistributorLines(lines){
+  const copies = JSON.parse(JSON.stringify(lines||[]));
+  const idMap = {};
+  copies.forEach(l=>{ const nid = uid(); idMap[l.id] = nid; l.id = nid; });
+  copies.forEach(l=>{
+    if(l.linkedToLineId) l.linkedToLineId = idMap[l.linkedToLineId] || null;
+    if(l.ecoPartLineId) l.ecoPartLineId = idMap[l.ecoPartLineId] || null;
+    if(l.isTitleLine || l.isSubtotalLine) return;
+    if(!(l.isFraisPort || l.isFraisChantier || l.isEcoPart)){
+      l.prixUnitaire = l.prixClient>0 ? l.prixClient : (l.prixUnitaire||0);
+      l.remisePct1 = 0; l.remisePct2 = 0; l.remisePct3 = 0;
+    }
+    l.prixClient = 0;
+    l.prixClientAuto = false;
+    l.prixClientManual = false;
+    l.prixClientListe = '';
+    l.margeTarget = null;
+    l.distribOverride = null;
+    l.distribManuallySet = false;
+    l.prixNetApplied = false;
+    l.prixNetTarget = null;
+    l.netPriceOverride = null;
+  });
+  return copies;
+}
+/* Génère, à partir d'un devis adressé à un distributeur (avec un installateur concerné renseigné dans
+   l'entête), un nouveau devis adressé directement à cet installateur — sans tout ressaisir : les
+   lignes sont reprises avec le prix de vente conseillé HT du devis distributeur comme nouveau prix de
+   base, et les éléments propres au distributeur sont retirés. Le nouveau devis obtient son propre
+   numéro ; le devis distributeur d'origine n'est pas modifié. */
+function generateDevisInstallateur(){
+  if(draft.destinataire!=='Distributeur' || !draft.installateurId){
+    showToast("Renseignez d'abord un installateur concerné, pour un devis adressé à un distributeur.");
+    return;
+  }
+  const inst = state.clients.find(x=>x.id===draft.installateurId);
+  if(!inst){ showToast('Installateur introuvable.'); return; }
+  if(!confirm(`Générer un nouveau devis adressé directement à ${clientDisplayName(inst)}, à partir de celui-ci ?\n\nLe prix de vente conseillé HT de chaque ligne deviendra le nouveau prix de base — les remises et prix d'achat du distributeur ne sont pas repris. Ce devis distributeur n'est pas modifié ; le nouveau devis obtient son propre numéro.`)) return;
+  const originalId = draft.id;
+  const originalNumber = draft.number;
+  const clone = JSON.parse(JSON.stringify(draft));
+  clone.id = uid();
+  clone.number = previewNextDevisNumber(clone.type||'Devis');
+  clone.isNew = true;
+  clone.status = 'Brouillon';
+  clone.etatAffaire = '';
+  delete clone._legacyStatus;
+  clone.date = todayStr();
+  clone.createdAt = new Date().toISOString();
+  clone.clientId = draft.installateurId;
+  clone.installateurId = '';
+  clone.destinataire = '';
+  clone.attentionA = '';
+  clone.lines = installerLinesFromDistributorLines(draft.lines);
+  clone.validUntil = defaultValidUntil(clone.type||'Devis', clone.date, cloneValidityBrandId(clone));
+  clone.validUntilAuto = true;
+  clone.suiviNotes = [];
+  clone.versions = [];
+  delete clone.versionBase;
+  clone.history = [];
+  clone._generatedFromDistributorDevisId = originalId;
+  clone._generatedFromDistributorDevisNumber = originalNumber;
+  if(state.devisAttachments[originalId]){
+    state.devisAttachments[clone.id] = state.devisAttachments[originalId];
+    persist('devisAttachments');
+  }
+  draft = clone;
+  refreshDevisModal();
+  showToast(`Devis installateur généré (n° ${clone.number}) — vérifiez les prix de vente et pensez à Enregistrer.`, 5500);
+}
 function cloneLinesWithNewIds(lines){
   // Copie les lignes dans le même ordre, avec de nouveaux identifiants, en reportant les liens
   // ligne principale <-> éco-participation sur ces nouveaux identifiants.
@@ -11468,6 +11546,7 @@ function devisFormHtml(){
     <div class="modal-foot">
       ${!draft.isNew?`<button class="btn btn-danger" onclick="deleteDevis(draft.id); closeModal();" style="margin-right:auto;">Supprimer</button>`:''}
       ${!draft.isNew?`<button class="btn" onclick="duplicateDraftDevis()" title="Crée une copie modifiable de ce ${draft.type==='Marché'?'marché':'devis'} avec un nouveau numéro">⧉ Dupliquer</button>`:''}
+      ${(!draft.isNew && draft.destinataire==='Distributeur' && draft.installateurId)?`<button class="btn" onclick="generateDevisInstallateur()" title="Génère un nouveau devis adressé directement à l'installateur concerné, à partir des prix de vente conseillés de ce devis">⇄ Générer un devis installateur</button>`:''}
       <button class="btn" onclick="duplicateDevisToTemplate()" title="Enregistre les lignes et les notes de ce devis comme modèle réutilisable, dans le sous-onglet Modèles de devis">📐 Dupliquer en modèle de devis</button>
       <button class="btn" onclick="exportDevisPdf(draft);" title="Télécharge le PDF tel qu'affiché à l'écran, sans passer par l'étape d'enregistrement">⇩ Télécharger PDF</button>
       <button class="btn" onclick="exportDevisPdf(draft, 'preview');" title="Prévisualise le PDF tel qu'affiché à l'écran, sans passer par l'étape d'enregistrement">Aperçu du PDF</button>
@@ -11795,6 +11874,8 @@ function devisLinesEditorHtml(){
         <a href="#" onclick="event.preventDefault(); toggleFreeLineForm();" style="font-size:12.5px;font-weight:600;">+ Ajouter un produit hors catalogue (référence et/ou désignation libres)</a>
         <span style="margin:0 8px;color:var(--line);">|</span>
         <a href="#" onclick="event.preventDefault(); addDevisTitleLine();" style="font-size:12.5px;font-weight:600;">+ Ajouter une ligne de titre / commentaire</a>
+        <span style="margin:0 8px;color:var(--line);">|</span>
+        <a href="#" onclick="event.preventDefault(); addDevisSubtotalLine();" style="font-size:12.5px;font-weight:600;">+ Ajouter un sous-total</a>
         <div id="d_freeLineForm" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);">
           <div class="field-row">
             <div class="field" style="margin-bottom:8px;"><label>Référence</label><input type="text" id="fl_ref" placeholder="Ex. DIVERS-01"></div>
@@ -12024,7 +12105,7 @@ function devisLinesTotals(){
   // Totaux des colonnes « Prix d'achat HT » et « Prix de vente conseillé HT » (quantité × prix, titres exclus)
   let achat = 0, vente = 0, achatSurLignesPrixees = 0, nLignes = 0, nPrixees = 0;
   (draft.lines||[]).forEach(l=>{
-    if(l.isTitleLine) return;
+    if(l.isTitleLine || l.isSubtotalLine) return;
     nLignes++;
     const tot = lineTotalHT(l, draft.destinataire);
     achat += tot;
@@ -12066,6 +12147,17 @@ function devisLinesRowsHtml(){
         <td><button class="btn btn-sm btn-ghost btn-danger" onclick="removeDevisLine(${i})">✕</button></td>
       </tr>`;
     }
+    if(l.isSubtotalLine){
+      return `
+      <tr data-subtotal-row="1" style="background:rgba(175,210,42,.18);">
+        ${dragHandle}
+        <td colspan="13" style="padding:4px 8px;text-align:right;">
+          <input type="text" value="${escapeHtml(l.designation||'Sous-total')}" placeholder="Sous-total" style="font-weight:700;text-align:right;background:transparent;border:1px solid transparent;" onfocus="this.style.borderColor='var(--line)';this.style.background='#fff';" onblur="this.style.borderColor='transparent';this.style.background='transparent';" onchange="draft.lines[${i}].designation=this.value;">
+        </td>
+        <td class="num" style="font-weight:800;">${fmtMoney(devisSubtotalAmount(i))}</td>
+        <td><button class="btn btn-sm btn-ghost btn-danger" onclick="removeDevisLine(${i})">✕</button></td>
+      </tr>`;
+    }
     const m = lineMargin(l);
     const netOnDistri = l.prixNetApplied && l.prixNetTarget==='distri';
     const netOnClient = l.prixNetApplied && l.prixNetTarget==='client';
@@ -12085,7 +12177,7 @@ function devisLinesRowsHtml(){
       </td>
       <td><div class="rich-editable" contenteditable="true" data-line-desig="${i}" data-placeholder="Désignation…" title="F3 historique prix (ce client) · F4 (département) · F5 (tous les clients) · F6 (famille / sous-famille)" oninput="draft.lines[${i}].designation=this.innerHTML;" onpaste="handleRichPaste(event)">${l.designation||''}</div>${l.complementInfo?`<div style="color:var(--brass);font-weight:600;font-size:11px;margin-top:2px;" title="Complément info du tarif — n'apparaît jamais sur le PDF">⚠ ${escapeHtml(l.complementInfo)}</div>`:''}</td>
       <td><input type="text" value="${escapeHtml(l.delai||'')}" placeholder="Ex. 4 semaines" title="Apparaît sur le PDF si au moins une ligne a un délai renseigné" style="font-size:12px;" onchange="draft.lines[${i}].delai=this.value;"></td>
-      <td><input type="text" value="${escapeHtml(l.commentInterne||'')}" placeholder="Commentaire interne…" title="N'apparaît jamais sur le PDF ni l'Excel — usage interne uniquement" style="font-size:12px;" onchange="draft.lines[${i}].commentInterne=this.value;"></td>
+      <td><input type="text" value="${escapeHtml(l.commentInterne||'')}" placeholder="Commentaire interne…" title="N'apparaît jamais sur le PDF ni l'Excel — usage interne uniquement" style="font-size:12px;" onchange="draft.lines[${i}].commentInterne=this.value; proposeSaveCommentInterneToTarif(${i});"></td>
       <td><input type="number" data-nfmt="1" min="0" step="1" value="${l.qty}" style="font-weight:700;text-align:center;" onchange="devisLineSetQty(${i}, this.value)"></td>
       <td><input type="number" data-nfmt="1" min="0" step="0.01" value="${l.prixUnitaire?l.prixUnitaire:''}" placeholder="0" onchange="draft.lines[${i}].prixUnitaire=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
       <td><input type="number" min="0" max="100" step="0.01" value="${l.remisePct1?l.remisePct1:''}" placeholder="0" onchange="draft.lines[${i}].remisePct1=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
@@ -12238,6 +12330,43 @@ function addDevisTitleLine(){
     const last = els[els.length-1];
     if(last) last.focus();
   }, 60);
+}
+/* Propose d'enregistrer le commentaire interne saisi à la main sur une ligne vers le tarif correspondant,
+   pour qu'il se pré-remplisse automatiquement sur les prochains devis utilisant cette référence. */
+function proposeSaveCommentInterneToTarif(idx){
+  const line = draft.lines[idx];
+  if(!line || line.isTitleLine || line.isSubtotalLine) return;
+  const value = (line.commentInterne||'').trim();
+  if(!value) return;
+  const t = (line.tarifId && state.tarifs.find(x=>x.id===line.tarifId)) ||
+            (line.reference && line.brandId && state.tarifs.find(x=>x.brandId===line.brandId && String(x.reference).trim().toLowerCase()===String(line.reference).trim().toLowerCase())) || null;
+  if(!t) return;
+  if((t.commentInterne||'').trim()===value) return;
+  if(confirm(`Enregistrer ce commentaire interne dans le tarif « ${t.reference} » pour qu'il se pré-remplisse sur les prochains devis ?\n\n« ${value} »`)){
+    t.commentInterne = value;
+    persist('tarifs');
+    showToast('Commentaire interne enregistré dans le tarif.');
+  }
+}
+function addDevisSubtotalLine(){
+  draft.lines.push({ id:uid(), isSubtotalLine:true, designation:'Sous-total' });
+  refreshDevisModal();
+}
+/* Montant d'un sous-total : somme des lignes « normales » (ni titre, ni sous-total) depuis le sous-total
+   précédent (exclu) jusqu'à celui-ci (exclu) — ou depuis le début du devis s'il n'y en a pas avant.
+   Générique (prend un tableau de lignes et un destinataire) pour être réutilisable dans le PDF/Excel. */
+function subtotalAmountFor(lines, idx, destinataire){
+  let total = 0;
+  for(let i=idx-1; i>=0; i--){
+    const l = lines[i];
+    if(l.isSubtotalLine) break;
+    if(l.isTitleLine) continue;
+    total += lineTotalHT(l, destinataire);
+  }
+  return total;
+}
+function devisSubtotalAmount(idx){
+  return subtotalAmountFor(draft.lines, idx, draft.destinataire);
 }
 let devisLineDragIndex = null;
 function devisLineDragStart(evt, idx){
@@ -12474,7 +12603,7 @@ function addDevisLine(tarifId){
   const mainLineId = uid();
   draft.lines.push({
     id:mainLineId, tarifId:t.id, brandId:t.brandId, reference:t.reference, designation:t.designation,
-    qty:1, complementInfo:t.complementInfo||'', ficheTechniqueUrl:t.ficheTechniqueUrl||'', noticeUrl:t.noticeUrl||'', photoUrl:t.photoUrl||'', ...pricing,
+    qty:1, complementInfo:t.complementInfo||'', commentInterne:t.commentInterne||'', ficheTechniqueUrl:t.ficheTechniqueUrl||'', noticeUrl:t.noticeUrl||'', photoUrl:t.photoUrl||'', ...pricing,
   });
   // Éco-participation : si le tarif en porte une, on ajoute automatiquement une ligne dédiée juste en
   // dessous, avec la même quantité que la référence concernée — les deux lignes restent liées ensuite :
@@ -12909,8 +13038,10 @@ function openDevisVersionViewer(docId, versionId){
       <div class="table-wrap card"><table class="no-col-resize">
         <thead><tr><th>Fournisseur</th><th>Référence</th><th>Désignation</th><th class="num">Qté</th><th class="num">PU tarif</th><th>Remise</th><th class="num">Prix d'achat HT</th><th class="num">Total HT</th></tr></thead>
         <tbody>
-          ${lines.map(l=> l.isTitleLine
+          ${lines.map((l,idx)=> l.isTitleLine
             ? `<tr><td colspan="8" style="background:var(--surface-2);font-weight:700;">${cleanRichHtml(l.designation||'')}</td></tr>`
+            : l.isSubtotalLine
+            ? `<tr><td colspan="7" style="background:rgba(175,210,42,.18);font-weight:700;text-align:right;">${escapeHtml(l.designation||'Sous-total')}</td><td class="num" style="background:rgba(175,210,42,.18);font-weight:800;">${fmtMoney(subtotalAmountFor(lines, idx, s.destinataire))}</td></tr>`
             : `<tr>
                 <td>${l.brandId?`<span class="chip" style="background:${brandBg(l.brandId)};color:${brandText(l.brandId)}"><span class="sq"></span>${escapeHtml(brandName(l.brandId))}</span>`:'—'}</td>
                 <td style="font-weight:700;font-family:'Space Grotesk';white-space:nowrap;">${escapeHtml(l.reference||'—')}</td>
@@ -13192,10 +13323,17 @@ async function exportDevisPdf(id, mode){
     {key:'totalht', head:'Total HT', get:l=>fmtMoneyPdf(lineTotalHT(l, d.destinataire)), align:'right', width:22},
   ].filter(c=>c.always || c.show || cols[c.key]);
 
-  const rows = (d.lines||[]).map(l=>{
+  const rows = (d.lines||[]).map((l,idx)=>{
     if(l.isTitleLine){
       const richTitle = /[<]/.test(l.designation||'');
       return [{ content: richTitle ? '' : (stripHtml(l.designation)||''), colSpan: colDefs.length, styles:{fontStyle:'bold', fillColor:[240,239,232], textColor:[30,30,30], halign:'left'} }];
+    }
+    if(l.isSubtotalLine){
+      const amt = subtotalAmountFor(d.lines||[], idx, d.destinataire);
+      return [
+        { content: (l.designation||'Sous-total'), colSpan: colDefs.length-1, styles:{fontStyle:'bold', fillColor:[233,244,206], textColor:[30,30,30], halign:'right'} },
+        { content: fmtMoneyPdf(amt), styles:{fontStyle:'bold', fillColor:[233,244,206], textColor:[30,30,30], halign:'right'} }
+      ];
     }
     return colDefs.map(c=>c.get(l));
   });
@@ -13592,8 +13730,17 @@ function buildDevisExcelWorkbook(d){
     ['Objet', d.objet||''],
     []
   ];
-  const body = (d.lines||[]).map(l=>{
+  const body = (d.lines||[]).map((l,idx)=>{
     if(l.isTitleLine) return [stripHtml(l.designation)||''];
+    if(l.isSubtotalLine){
+      const amt = subtotalAmountFor(d.lines||[], idx, d.destinataire);
+      const desigIdx = colDefs.findIndex(cdef=>cdef.key==='desig');
+      const totalIdx = colDefs.findIndex(cdef=>cdef.key==='totalht');
+      const row = colDefs.map(()=>'');
+      if(desigIdx>=0) row[desigIdx] = l.designation||'Sous-total';
+      if(totalIdx>=0) row[totalIdx] = amt;
+      return row;
+    }
     return colDefs.map(cdef=>cdef.get(l));
   });
   const aoa = [...aoaHead, colDefs.map(cdef=>cdef.head), ...body];
