@@ -661,7 +661,7 @@ button{font-family:inherit;}
 }
 .brand-mark{
   display:flex;flex-direction:column;align-items:center;gap:8px;
-  padding:10px 8px 34px 8px;
+  padding:10px 8px 56px 8px;
 }
 .brand-mark .dot{
   width:150px;height:150px;border-radius:20px;object-fit:contain;flex-shrink:0;
@@ -3417,8 +3417,8 @@ function openBrandForm(id){
             <div>🖼 Glissez-déposez une image (PNG, JPG) ici, ou cliquez pour la rechercher dans vos dossiers</div>
           </div>
         </div>
-        <div class="field" id="brandColorWrap" style="margin-top:16px;">${renderBrandColorUI()}</div>
-        <div class="field" style="margin-top:16px;">
+        <div class="field" id="brandColorWrap" style="margin-top:38px;">${renderBrandColorUI()}</div>
+        <div class="field" style="margin-top:38px;">
           <label>Commentaire à intégrer dans les devis <span class="helper" style="display:inline;">(imprimé sur les devis de ce fournisseur, sous les lignes)</span></label>
           <div class="rich-editable" contenteditable="true" id="f_commentaire" data-placeholder="Ex. conditions de garantie, délais de livraison, mentions spécifiques au fournisseur…" onpaste="handleRichPaste(event)" style="border:1px solid var(--line);border-radius:7px;min-height:90px;padding:9px 11px;background:#fff;">${b?clientNotesToHtml(b.commentaire||''):''}</div>
           <div class="helper">Sélectionnez du texte pour le mettre en gras, changer sa taille, sa couleur ou le surligner (comme dans les autres zones de commentaire).</div>
@@ -7686,10 +7686,10 @@ function renderBrandTarifsPanel(brandId){
     <label>Remise maxi (%)</label>
     <input type="text" inputmode="decimal" id="f_remiseMaxi" value="${b.remiseMaxi?String(b.remiseMaxi).replace('.',','):''}" placeholder="0">
   </div>
-  <div class="section-title" style="margin-top:14px;">Remises par famille / sous-famille <span class="helper" style="display:inline;">(facultatif)</span></div>
+  <div class="section-title" style="margin-top:40px;">Remises par famille / sous-famille <span class="helper" style="display:inline;">(facultatif)</span></div>
   <div class="helper" style="margin-bottom:8px;">Remise affectée à tous les articles de la famille ou sous-famille indiquée.</div>
   <div id="brandRemiseRulesBox">${renderBrandRemiseRules()}</div>
-  <div class="field" style="margin-top:18px;">
+  <div class="field" style="margin-top:40px;">
     <button type="button" class="btn btn-sm btn-brass" onclick="openRemiseMaxiClientAssign('${brandId}')">Associer à mes clients</button>
     <div class="helper" style="margin-top:6px;">${rmAssignedClientsForBrand(brandId).length} société(s) actuellement associée(s) aux remises de ce fournisseur.</div>
   </div>
