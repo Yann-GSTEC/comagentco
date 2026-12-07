@@ -982,6 +982,7 @@ textarea{resize:none;overflow-y:hidden;}
 .helper{font-size:12px;color:var(--muted);margin-top:4px;}
 .section-title{font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);margin:22px 0 10px 0;}
 .section-title:first-child{margin-top:0;}
+.devis-form-panel[data-panel="entete"] .section-title{display:inline-block;background:#AFD22A;color:#1E2A2C;padding:5px 14px;border-radius:20px;}
 .divider{height:1px;background:var(--line);margin:18px 0;}
 
 .timeline{display:flex;flex-direction:column;gap:10px;}
@@ -11349,14 +11350,6 @@ function devisFormHtml(){
       </div>
 
       <div class="section-title">Destinataire de l'offre</div>
-      <div class="field" style="max-width:260px;margin-bottom:16px;"><label>Offre adressée à</label>
-        <select id="d_destinataire" onchange="draft.destinataire=this.value; if(this.value!=='Distributeur') draft.installateurId=''; refreshDevisModal();">
-          <option value="" ${!draft.destinataire?'selected':''}>— Non précisé —</option>
-          <option value="Distributeur" ${draft.destinataire==='Distributeur'?'selected':''}>Distributeur</option>
-          <option value="Installateur" ${draft.destinataire==='Installateur'?'selected':''}>Installateur (direct)</option>
-        </select>
-        <div class="helper">Totaux toujours calculés sur le Prix d'achat HT.</div>
-      </div>
       <div class="field" style="margin-bottom:16px;"><label>Client (société) *</label>
         <div class="autocomplete">
           <input type="text" id="d_clientSearch" placeholder="Rechercher une société…" value="${escapeHtml(currentClientLabel())}" oninput="devisSearchClients(this.value)" onfocus="devisSearchClients('')" onblur="setTimeout(()=>{const b=document.getElementById('d_clientResults'); if(b) b.innerHTML='';},180)" autocomplete="off">
@@ -11370,31 +11363,31 @@ function devisFormHtml(){
         </div>
       </div>
 
-      ${draft.destinataire==='Distributeur'?`
       <div class="section-title">Installateur concerné</div>
-      <div class="field" style="margin-bottom:30px;"><label>Installateur concerné <span class="helper" style="display:inline;">(l'offre apparaîtra aussi sur sa fiche)</span></label>
+      <div class="field" style="margin-bottom:30px;"><label>Installateur concerné <span class="helper" style="display:inline;">(l'offre apparaîtra aussi sur sa fiche — à saisir si l'installateur est connu)</span></label>
         <div class="autocomplete">
           <input type="text" id="d_installerSearch" placeholder="Rechercher un client installateur…" value="${escapeHtml(currentInstallerLabel())}" oninput="devisSearchInstallers(this.value)" onfocus="devisSearchInstallers('')" onblur="setTimeout(()=>{const b=document.getElementById('d_installerResults'); if(b) b.innerHTML=''; const i=document.getElementById('d_installerSearch'); if(i) i.value=currentInstallerLabel();},180)" autocomplete="off">
           <div id="d_installerResults"></div>
         </div>
         ${draft.installateurId?`<a href="#" style="font-size:12px;" onclick="event.preventDefault(); clearDevisInstaller();">✕ Retirer l'installateur</a>`:''}
       </div>
-      `:''}
 
       <div class="section-title">Détails de l'affaire</div>
-      <div class="field" style="margin-bottom:16px;"><label>Objet</label><input type="text" id="d_objet" value="${escapeHtml(draft.objet||'')}" placeholder="Ex. Sono salle de sport UFC" onchange="draft.objet=this.value;"></div>
-      <div class="field" style="margin-bottom:16px;"><label>Référence</label><input type="text" id="d_reference" value="${escapeHtml(draft.reference||'')}" placeholder="Référence libre / bon de commande client" onchange="draft.reference=this.value;"></div>
-      <div class="field" style="margin-bottom:16px;"><label>Bureau d'étude <span class="helper" style="display:inline;">(facultatif)</span></label><input type="text" id="d_bureauEtude" value="${escapeHtml(draft.bureauEtude||'')}" placeholder="Nom du bureau d'étude" onchange="draft.bureauEtude=this.value;"></div>
-      <div class="field" style="margin-bottom:30px;"><label>Architecte <span class="helper" style="display:inline;">(facultatif)</span></label><input type="text" id="d_architecte" value="${escapeHtml(draft.architecte||'')}" placeholder="Nom de l'architecte" onchange="draft.architecte=this.value;"></div>
-
-      <div class="section-title">Suivi commercial</div>
+      <div class="field-row" style="margin-bottom:16px;">
+        <div class="field" style="margin-bottom:0;"><label>Objet</label><input type="text" id="d_objet" value="${escapeHtml(draft.objet||'')}" placeholder="Ex. Sono salle de sport UFC" onchange="draft.objet=this.value;"></div>
+        <div class="field" style="margin-bottom:0;"><label>Référence</label><input type="text" id="d_reference" value="${escapeHtml(draft.reference||'')}" placeholder="Référence libre / bon de commande client" onchange="draft.reference=this.value;"></div>
+      </div>
+      <div class="field-row" style="margin-bottom:16px;">
+        <div class="field" style="margin-bottom:0;"><label>Bureau d'étude <span class="helper" style="display:inline;">(facultatif)</span></label><input type="text" id="d_bureauEtude" value="${escapeHtml(draft.bureauEtude||'')}" placeholder="Nom du bureau d'étude" onchange="draft.bureauEtude=this.value;"></div>
+        <div class="field" style="margin-bottom:0;"><label>Architecte <span class="helper" style="display:inline;">(facultatif)</span></label><input type="text" id="d_architecte" value="${escapeHtml(draft.architecte||'')}" placeholder="Nom de l'architecte" onchange="draft.architecte=this.value;"></div>
+      </div>
       <div class="field" style="max-width:260px;margin-bottom:16px;"><label>Apporteur de l'affaire</label>
         <div class="pill-select">
           <button type="button" class="${draft.apporteurAffaire==='Agent'?'active':''}" onclick="draft.apporteurAffaire = draft.apporteurAffaire==='Agent' ? '' : 'Agent'; refreshDevisModal();">Agent</button>
           <button type="button" class="${draft.apporteurAffaire==='Distributeur'?'active':''}" onclick="draft.apporteurAffaire = draft.apporteurAffaire==='Distributeur' ? '' : 'Distributeur'; refreshDevisModal();">Distributeur</button>
         </div>
       </div>
-      <div class="field-row" style="margin-bottom:16px;">
+      <div class="field-row" style="margin-bottom:30px;">
         <div class="field" style="max-width:200px;margin-bottom:0;"><label>Affaire prescrite</label>
           <select id="d_affairePrescrite" onchange="draft.affairePrescrite=(this.value==='oui');">
             <option value="non" ${!draft.affairePrescrite?'selected':''}>Non</option>
@@ -11408,6 +11401,8 @@ function devisFormHtml(){
           </select>
         </div>
       </div>
+
+      <div class="section-title">Suivi commercial</div>
       <div class="field" style="max-width:170px;margin-bottom:0;"><label>Date de relance <span class="helper" style="display:inline;">(facultatif)</span></label><input type="date" id="d_dateRelance" value="${draft.dateRelance||''}" onchange="draft.dateRelance=this.value;"></div>
       </div>
 
@@ -12555,7 +12550,7 @@ function saveDraftDevisTemplate(){
 }
 function saveDraftDevis(thenAction, keepOpen){
   if(draft.isTemplate){ saveDraftDevisTemplate(); return; }
-  if(draft.destinataire!=='Distributeur') draft.installateurId = ''; // pas d'installateur si l'offre n'est pas adressée à un distributeur
+  draft.destinataire = draft.installateurId ? 'Distributeur' : ''; // déduit automatiquement de la présence d'un installateur concerné (le champ "Offre adressée à" a été retiré du formulaire)
   if(!draft.clientId){ showToast('Sélectionnez un client.'); return; }
   if(draft.lines.length===0){ showToast('Ajoutez au moins une ligne au devis.'); return; }
   // Si rien n'a changé depuis le dernier enregistrement, inutile de ressauvegarder (et donc inutile de
