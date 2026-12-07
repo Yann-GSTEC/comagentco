@@ -11734,9 +11734,10 @@ function setDevisAttention(contactId){
   refreshDevisModal();
 }
 const DEVIS_LINES_COLUMNS = [
-  {key:'marque', label:'Fournisseur', defaultWidth:80},
+  {key:'typeManuel', label:'Type', defaultWidth:90},
   {key:'ref', label:'Code article', defaultWidth:70},
   {key:'desig', label:'Désignation', defaultWidth:260, center:true},
+  {key:'commentInterne', label:'Commentaire interne', defaultWidth:160},
   {key:'qty', label:'Qté', defaultWidth:110},
   {key:'puTarif', label:'PU Tarif', defaultWidth:110},
   {key:'remise1', label:'Remise 1', defaultWidth:100},
@@ -11793,7 +11794,7 @@ function devisLinesRowsHtml(){
       return `
       <tr data-title-row="1">
         ${dragHandle}
-        <td colspan="12" style="background:var(--surface-2);padding:4px 8px;">
+        <td colspan="13" style="background:var(--surface-2);padding:4px 8px;">
           <div class="rich-editable" contenteditable="true" data-line-desig="${i}" data-placeholder="Titre de section ou commentaire libre…" style="font-weight:700;" oninput="draft.lines[${i}].designation=this.innerHTML;" onpaste="handleRichPaste(event)">${l.designation||''}</div>
         </td>
         <td><button class="btn btn-sm btn-ghost btn-danger" onclick="removeDevisLine(${i})">✕</button></td>
@@ -11810,13 +11811,14 @@ function devisLinesRowsHtml(){
     return `
     <tr data-reference="${escapeHtml(l.reference||'')}" title="Curseur sur cette ligne : F3 historique client, F4 département, F5 tous clients, F6 famille/sous-famille">
       ${dragHandle}
-      <td><span class="chip" style="background:${brandBg(l.brandId)};color:${brandText(l.brandId)};font-size:9.5px;padding:3px 6px;white-space:normal;line-height:1.25;">${escapeHtml(brandName(l.brandId))}</span></td>
+      <td><input type="text" value="${escapeHtml(l.typeManuel||'')}" placeholder="Type…" style="font-size:12px;" onchange="draft.lines[${i}].typeManuel=this.value;"></td>
       <td style="position:relative;font-weight:700;font-family:'Space Grotesk';font-size:12px;">
         <input type="text" value="${escapeHtml(l.reference||'')}" oninput="debouncedInlineRefSearch(this.value, ${i})" onchange="commitInlineRefEdit(${i}, this.value)" style="width:100%;font-weight:700;font-family:'Space Grotesk';font-size:12px;padding:2px 4px;border:1px solid transparent;background:transparent;" onfocus="this.style.borderColor='var(--line)';this.style.background='#fff';" onblur="this.style.borderColor='transparent';this.style.background='transparent';">
         ${l.prixNetApplied?'<span class="chip" style="background:var(--success, #3F8A7B);font-size:8px;padding:1px 5px;display:inline-block;margin-top:2px;" title="Prix net client appliqué automatiquement">Prix net</span>':''}
         <div id="inlineRefResults_${i}" class="autocomplete-list" style="position:absolute;top:100%;left:0;z-index:80;min-width:260px;"></div>
       </td>
       <td><div class="rich-editable" contenteditable="true" data-line-desig="${i}" data-placeholder="Désignation…" title="F3 historique prix (ce client) · F4 (département) · F5 (tous les clients) · F6 (famille / sous-famille)" oninput="draft.lines[${i}].designation=this.innerHTML;" onpaste="handleRichPaste(event)">${l.designation||''}</div>${l.complementInfo?`<div style="color:var(--brass);font-weight:600;font-size:11px;margin-top:2px;" title="Complément info du tarif — n'apparaît jamais sur le PDF">⚠ ${escapeHtml(l.complementInfo)}</div>`:''}</td>
+      <td><input type="text" value="${escapeHtml(l.commentInterne||'')}" placeholder="Commentaire interne…" title="N'apparaît jamais sur le PDF ni l'Excel — usage interne uniquement" style="font-size:12px;" onchange="draft.lines[${i}].commentInterne=this.value;"></td>
       <td><input type="number" data-nfmt="1" min="0" step="1" value="${l.qty}" style="font-weight:700;text-align:center;" onchange="devisLineSetQty(${i}, this.value)"></td>
       <td><input type="number" data-nfmt="1" min="0" step="0.01" value="${l.prixUnitaire?l.prixUnitaire:''}" placeholder="0" onchange="draft.lines[${i}].prixUnitaire=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
       <td><input type="number" min="0" max="100" step="0.01" value="${l.remisePct1?l.remisePct1:''}" placeholder="0" onchange="draft.lines[${i}].remisePct1=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
