@@ -2979,8 +2979,6 @@ const NAV_ITEMS_DEFAULT = [
   {id:'clients', label:'Clients (CRM)', ic:'◉'},
   {id:'emailing', label:'Emailing', ic:'✉'},
   {id:'commerciaux', label:'Commerciaux', ic:'♟'},
-  {id:'tarifs', label:'Tarifs', ic:'▤'},
-  {id:'listesprixnets', label:'Liste de prix nets', ic:'▥'},
   {id:'devis', label:'Devis', ic:'▧'},
   {id:'rapport', label:'Rapport', ic:'▩'},
   {id:'tempsgains', label:'Temps/Gains clients', ic:'⏱'},
@@ -3333,6 +3331,7 @@ function refreshBrandContactsTable(){
 let pendingLogoData = null;
 let pendingAttachmentData = null; // {name, type, dataUrl} — pièce jointe envoyée automatiquement avec les devis de ce fournisseur
 function openBrandForm(id){
+  modalNavLabel('openBrandForm', arguments);
   const b = id ? state.brands.find(x=>x.id===id) : null;
   pendingLogoData = b ? (b.logo||null) : null;
   pendingAttachmentData = b ? (b.pieceJointeMail||null) : null;
@@ -3344,29 +3343,38 @@ function openBrandForm(id){
     effect: (b && b.colorEffect) || 'moitie',
     text: (b && b.colorText) || 'auto'
   };
-  brandFormTab = 'identification';
+  if(!(modalNavReopening && brandFormTab)) brandFormTab = 'identification';
   brandFrancoRulesDraft = JSON.parse(JSON.stringify((b && b.francoRules) || []));
   brandRemiseRulesDraft = JSON.parse(JSON.stringify((b && b.remiseMaxiRules) || []));
   brandPaliersDraft = JSON.parse(JSON.stringify((b && b.fraisPortPaliers) || []));
   brandFrancoBrandId = b ? b.id : null;
+  if(b){
+    if(!modalNavReopening || ui.tarifsBrandFilter!==b.id){ ui.tarifsSearch=''; ui.tarifsPage=0; }
+    ui.tarifsBrandFilter = b.id;
+    if(!modalNavReopening || ui.pnBrandFilter!==b.id){ ui.pnSearch=''; const listesExist=listesForBrand(b.id); ui.pnListeFilter = listesExist[0]?listesExist[0].id:null; }
+    ui.pnBrandFilter = b.id;
+  }
   brandDraftContacts = b && b.contacts ? JSON.parse(JSON.stringify(b.contacts)).map(normalizeBrandContact) : [];
   const civOpts = civiliteOptions();
   openModal(`
     <div class="modal-head"><h3>${b?'Modifier le fournisseur':'Nouveau fournisseur'}</h3><button class="close-x" onclick="closeModal()">✕</button></div>
     <div class="tabs-sub" style="padding:0 22px;margin:0;">
-      <button type="button" class="brand-form-tab active" data-tab="identification" onclick="switchBrandFormTab('identification')">Identification</button>
-      <button type="button" class="brand-form-tab" data-tab="contacts" onclick="switchBrandFormTab('contacts')">Contacts</button>
-      <button type="button" class="brand-form-tab" data-tab="devis" onclick="switchBrandFormTab('devis')">Informations du devis</button>
-      <button type="button" class="brand-form-tab" data-tab="validite" onclick="switchBrandFormTab('validite')">Validité devis</button>
-      <button type="button" class="brand-form-tab" data-tab="tarifs" onclick="switchBrandFormTab('tarifs')">Tarifs</button>
-      <button type="button" class="brand-form-tab" data-tab="fraisport" onclick="switchBrandFormTab('fraisport')">Frais de port</button>
-      <button type="button" class="brand-form-tab" data-tab="departements" onclick="switchBrandFormTab('departements')">Départements représentés</button>
-      <button type="button" class="brand-form-tab" data-tab="signature" onclick="switchBrandFormTab('signature')">Signature de mail</button>
-      <button type="button" class="brand-form-tab" data-tab="piecejointe" onclick="switchBrandFormTab('piecejointe')">Pièce jointe mail</button>
+      ${[
+        ['identification','Identification'],
+        ['contacts','Contacts'],
+        ['devis','Informations du devis'],
+        ['validite','Validité devis'],
+        ['tarifs','Tarifs'],
+        ['listesprixnets','Listes de prix nets'],
+        ['fraisport','Frais de port'],
+        ['departements','Départements représentés'],
+        ['signature','Signature de mail'],
+        ['piecejointe','Pièce jointe mail'],
+      ].map(([key,label])=>`<button type="button" class="brand-form-tab${brandFormTab===key?' active':''}" data-tab="${key}" onclick="switchBrandFormTab('${key}')">${label}</button>`).join('')}
     </div>
     <div class="modal-body">
 
-      <div class="brand-form-panel" data-panel="identification" style="display:block;">
+      <div class="brand-form-panel" data-panel="identification" style="display:${brandFormTab==='identification'?'block':'none'};">
         <div class="field-row">
           <div class="field" style="max-width:160px;"><label>Code</label><input type="text" id="f_code" value="${b?escapeHtml(b.code||''):''}" placeholder="Ex. FRN001"></div>
           <div class="field"><label>Nom du fournisseur *</label><input type="text" id="f_name" value="${b?escapeHtml(b.name):''}" placeholder="Ex. Nordik Design"></div>
@@ -3400,7 +3408,7 @@ function openBrandForm(id){
         <div class="field"><label>Commentaire <span class="helper" style="display:inline;">(note interne sur ce fournisseur)</span></label><textarea id="f_commentaireId" rows="3" placeholder="Ex. conditions d'achat, contact privilégié, remarques internes…">${b?escapeHtml(b.commentaireIdentification||''):''}</textarea></div>
       </div>
 
-      <div class="brand-form-panel" data-panel="devis" style="display:none;">
+      <div class="brand-form-panel" data-panel="devis" style="display:${brandFormTab==='devis'?'block':'none'};">
         <div class="field">
           <label>Logo du fournisseur <span class="helper" style="display:inline;">(affiché sur les devis de ce fournisseur)</span></label>
           <div id="logoPreviewWrap" style="margin-bottom:10px;">${renderLogoPreview()}</div>
@@ -3417,7 +3425,7 @@ function openBrandForm(id){
         </div>
       </div>
 
-      <div class="brand-form-panel" data-panel="validite" style="display:none;">
+      <div class="brand-form-panel" data-panel="validite" style="display:${brandFormTab==='validite'?'block':'none'};">
         <div class="helper" style="margin-bottom:12px;">Surcharge, pour ce fournisseur uniquement, la validité par défaut appliquée aux nouveaux devis et marchés (réglage général dans Paramètres). Laissez vide pour continuer à utiliser le réglage général.</div>
         <div class="field-row">
           <div class="field"><label>Devis — validité (mois)</label><input type="number" id="f_validiteDevisMois" min="0" step="1" value="${b&&b.validiteDevisMois!=null?b.validiteDevisMois:''}" placeholder="Réglage général (${state.settings.validiteDevisMois!=null?state.settings.validiteDevisMois:2} mois)"></div>
@@ -3425,24 +3433,46 @@ function openBrandForm(id){
         </div>
       </div>
 
-      <div class="brand-form-panel" data-panel="tarifs" style="display:none;">
-        <div class="field" style="margin-bottom:18px;">
-          <button type="button" class="btn" onclick="openBrandTarifsShortcut('${b?b.id:''}')" ${b?'':'disabled title="Enregistrez d\'abord ce fournisseur"'}>▤ Ouvrir les tarifs de ce fournisseur</button>
+      <div class="brand-form-panel" data-panel="tarifs" style="display:${brandFormTab==='tarifs'?'block':'none'};">
+        ${!b?'<div class="helper">Enregistrez d\'abord ce fournisseur pour gérer ses tarifs.</div>':`
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <label style="margin:0;font-size:12.5px;color:var(--ink-soft);">Références par page</label>
+            <select style="width:auto;padding:6px 10px;" onchange="ui.tarifsPageSize=parseInt(this.value); ui.tarifsPage=0; updateTarifsTableOnly();">
+              <option value="50" ${ui.tarifsPageSize===50?'selected':''}>50</option>
+              <option value="100" ${ui.tarifsPageSize===100?'selected':''}>100</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-sm" onclick="openImportModal()">⇪ Importer (Excel / CSV)</button>
+            <button class="btn btn-sm btn-primary" onclick="openTarifForm()">+ Ajouter une référence</button>
+            <button class="btn btn-sm btn-ghost btn-danger" onclick="clearBrandTarifs('${b.id}')">Vider les tarifs</button>
+          </div>
         </div>
-        <div class="section-title" style="margin-top:0;">Remise maxi</div>
+        <div class="search-box" style="margin-bottom:14px;">
+          <span class="ic">⌕</span>
+          <input type="text" placeholder="Rechercher par référence ou désignation…" value="${escapeHtml(ui.tarifsSearch)}" oninput="ui.tarifsSearch=this.value; ui.tarifsPage=0; debouncedUpdateTarifsTableOnly();">
+        </div>
+        <div class="card" id="tarifsTableWrap">${renderTarifsTableInner()}</div>
+        <div class="section-title" style="margin-top:22px;">Remise maxi</div>
         <div class="field-row">
-          <div class="field" style="max-width:220px;"><label>Remise maxi générale (%)</label><input type="number" id="f_remiseMaxi" min="0" max="100" step="0.01" value="${b&&b.remiseMaxi?b.remiseMaxi:''}" placeholder="Ex. 30"></div>
+          <div class="field" style="max-width:220px;"><label>Remise maxi générale (%)</label><input type="number" id="f_remiseMaxi" min="0" max="100" step="0.01" value="${b.remiseMaxi?b.remiseMaxi:''}" placeholder="Ex. 30"></div>
           <div class="field"><div class="helper" style="margin-top:22px;">S'applique à tout article qui ne correspond à aucune règle par famille ci-dessous, pour les clients associés. Une alerte s'affiche dans le devis si la remise dépasse ce plafond.</div></div>
         </div>
         <div class="section-title" style="margin-top:14px;">Remises maxi par famille / sous-famille <span class="helper" style="display:inline;">(facultatif)</span></div>
         <div id="brandRemiseRulesBox">${renderBrandRemiseRules()}</div>
         <div class="field" style="margin-top:18px;">
-          <button type="button" class="btn btn-sm btn-brass" onclick="openRemiseMaxiClientAssign('${b?b.id:''}')" ${b?'':'disabled title="Enregistrez d\'abord ce fournisseur"'}>Associer à mes clients</button>
-          <div class="helper" style="margin-top:6px;">${b?rmAssignedClientsForBrand(b.id).length:0} société(s) actuellement associée(s) à la remise maxi de ce fournisseur.</div>
+          <button type="button" class="btn btn-sm btn-brass" onclick="openRemiseMaxiClientAssign('${b.id}')">Associer à mes clients</button>
+          <div class="helper" style="margin-top:6px;">${rmAssignedClientsForBrand(b.id).length} société(s) actuellement associée(s) à la remise maxi de ce fournisseur.</div>
         </div>
+        `}
       </div>
 
-      <div class="brand-form-panel" data-panel="contacts" style="display:none;">
+      <div class="brand-form-panel" data-panel="listesprixnets" style="display:${brandFormTab==='listesprixnets'?'block':'none'};">
+        ${!b?'<div class="helper">Enregistrez d\'abord ce fournisseur pour gérer ses listes de prix nets.</div>':renderBrandListesPrixNetsPanel(b.id)}
+      </div>
+
+      <div class="brand-form-panel" data-panel="contacts" style="display:${brandFormTab==='contacts'?'block':'none'};">
         <div class="helper" style="margin-bottom:10px;">Les personnes à contacter chez ce fournisseur (responsable commercial, ADV, technique…). Ajoutez-en autant que nécessaire.</div>
         ${datalistHtml('dl_fonctionsContacts','fonctionsContacts')}
         <div class="table-wrap lines-table">
@@ -3454,7 +3484,7 @@ function openBrandForm(id){
         <button type="button" class="btn btn-sm" style="margin-top:8px;" onclick="brandDraftContacts.push({id:uid(),nom:'',prenom:'',fonction:'',portable:'',telephone:'',email:'',commentaire:''}); refreshBrandContactsTable();">+ Ajouter un contact</button>
       </div>
 
-      <div class="brand-form-panel" data-panel="fraisport" style="display:none;">
+      <div class="brand-form-panel" data-panel="fraisport" style="display:${brandFormTab==='fraisport'?'block':'none'};">
         <div class="field-row">
           <div class="field" style="max-width:220px;"><label>Franco de port (€ HT)</label><input type="number" id="f_francoPort" min="0" step="0.01" value="${b&&b.francoPort?b.francoPort:''}" placeholder="Ex. 500"></div>
           <div class="field" style="max-width:220px;"><label>Frais de port (€ HT)</label><input type="number" id="f_fraisPort" min="0" step="0.01" value="${b&&b.fraisPort?b.fraisPort:''}" placeholder="Ex. 25"></div>
@@ -3473,7 +3503,7 @@ function openBrandForm(id){
         <div id="brandFrancoRulesBox">${renderBrandFrancoRules()}</div>
       </div>
 
-      <div class="brand-form-panel" data-panel="departements" style="display:none;">
+      <div class="brand-form-panel" data-panel="departements" style="display:${brandFormTab==='departements'?'block':'none'};">
         <div class="helper" style="margin-bottom:10px;">Laissez tout décoché si vous représentez ce fournisseur partout.</div>
         <div class="helper" style="margin-bottom:8px;">Cochez uniquement les départements où vous représentez effectivement ce fournisseur. Utilisé pour affiner le ciblage dans l'Emailing.</div>
         <div style="max-height:160px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 10px;">
@@ -3486,7 +3516,7 @@ function openBrandForm(id){
         </div>
       </div>
 
-      <div class="brand-form-panel" data-panel="piecejointe" style="display:none;">
+      <div class="brand-form-panel" data-panel="piecejointe" style="display:${brandFormTab==='piecejointe'?'block':'none'};">
         <div class="helper" style="margin-bottom:12px;">
           Le document déposé ici (fiche produit, catalogue, conditions générales…) est joint automatiquement à chaque email d'envoi d'un devis <strong>concernant ce fournisseur</strong>, en plus du PDF du devis — que l'envoi se fasse via Outlook connecté (pièce jointe automatique) ou en mode gratuit sans configuration (fichier téléchargé à glisser dans le brouillon, comme le PDF).
         </div>
@@ -3500,7 +3530,7 @@ function openBrandForm(id){
         </div>
       </div>
 
-      <div class="brand-form-panel" data-panel="signature" style="display:none;">
+      <div class="brand-form-panel" data-panel="signature" style="display:${brandFormTab==='signature'?'block':'none'};">
         <div class="helper" style="margin-bottom:12px;">
           Si elle est renseignée, cette signature remplace automatiquement votre signature habituelle dans l'email envoyé pour un devis <strong>ne concernant que ce fournisseur</strong> (bouton "Enregistrer et envoyer"). Laissez ce champ vide pour continuer à utiliser votre signature par défaut (Paramètres → Société).
         </div>
@@ -7604,6 +7634,49 @@ function renderListesPrixNetsDetail(){
   `}
   `;
 }
+function renderBrandListesPrixNetsPanel(brandId){
+  ui.pnBrandFilter = brandId;
+  const listes = listesForBrand(brandId);
+  if(!listes.find(l=>l.id===ui.pnListeFilter)) ui.pnListeFilter = listes[0] ? listes[0].id : null;
+  const currentListe = listes.find(l=>l.id===ui.pnListeFilter);
+  return `
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+    <div class="sub" style="margin:0;">${filteredListesPrixNets().length} référence(s) dans cette liste${currentListe&&listeDatesRangeLabel(currentListe)?' · Validité : '+listeDatesRangeLabel(currentListe):''}</div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-sm" onclick="openImportModalPN()">⇪ Importer (Excel / CSV)</button>
+      <button class="btn btn-sm btn-primary" onclick="openPrixNetForm()">+ Ajouter une référence</button>
+    </div>
+  </div>
+  ${listes.length===0?emptyState('▥','Aucune liste pour ce fournisseur','Créez une première liste de prix nets pour commencer.'):`
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;align-items:center;">
+    ${listes.map(l=>{
+      const selected = l.id===ui.pnListeFilter;
+      return `<span class="chip" style="cursor:pointer;${selected?`background:#2977D9;color:#fff;`:`background:var(--surface-2);color:var(--ink-soft);`}" onclick="ui.pnListeFilter='${l.id}'; ui.pnSearch=''; refreshBrandListesPrixNetsPanel('${brandId}');">${escapeHtml(l.nom)}${listeValidityBadgeHtml(l)} <a href="#" onclick="event.stopPropagation(); event.preventDefault(); openEditPrixNetListeModal('${l.id}');" title="Modifier cette liste" style="opacity:.8;">✎</a></span>`;
+    }).join('')}
+    <button class="btn btn-sm btn-ghost" onclick="createPrixNetListe('${brandId}')">+ Nouvelle liste</button>
+  </div>
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-sm btn-brass" onclick="openPnClientAssign('${ui.pnListeFilter}')">Associer à des clients</button>
+      <button class="btn btn-sm btn-ghost" onclick="openEditPrixNetListeModal('${ui.pnListeFilter}')">✎ Modifier cette liste (nom, validité)</button>
+      <button class="btn btn-sm btn-ghost" onclick="duplicatePrixNetListe('${ui.pnListeFilter}')" title="Crée une copie de cette liste (références et dates de validité), sans les clients associés">⧉ Dupliquer cette liste</button>
+      <button class="btn btn-sm btn-ghost" onclick="copyPrixNetListeToTemplate('${ui.pnListeFilter}')" title="Crée un modèle de devis reprenant toutes les références de cette liste, avec leurs prix nets">📐 Copier en modèle de devis</button>
+      <button class="btn btn-sm btn-ghost btn-danger" onclick="clearListePrixNets('${ui.pnListeFilter}')">Vider les références</button>
+    </div>
+    <button class="btn btn-sm btn-ghost btn-danger" onclick="deletePrixNetListeFromDetail('${ui.pnListeFilter}')">Supprimer cette liste</button>
+  </div>
+  <div class="search-box" style="margin-bottom:14px;">
+    <span class="ic">⌕</span>
+    <input type="text" placeholder="Rechercher par référence ou désignation…" value="${escapeHtml(ui.pnSearch)}" oninput="ui.pnSearch=this.value; debouncedUpdateListesPrixNetsTableOnly();">
+  </div>
+  <div class="card" id="pnTableWrap">${renderListesPrixNetsTableInner()}</div>
+  `}
+  `;
+}
+function refreshBrandListesPrixNetsPanel(brandId){
+  const box = document.querySelector('.brand-form-panel[data-panel="listesprixnets"]');
+  if(box) box.innerHTML = renderBrandListesPrixNetsPanel(brandId);
+}
 function createPrixNetListe(brandId){
   const nom = prompt('Nom de la nouvelle liste de prix nets :', 'Nouvelle liste');
   if(!nom || !nom.trim()) return;
@@ -7612,6 +7685,7 @@ function createPrixNetListe(brandId){
   persist('prixNetListes');
   ui.pnView='detail'; ui.pnBrandFilter=brandId; ui.pnListeFilter=liste.id; ui.pnSearch='';
   render();
+  refreshBrandListesPrixNetsPanel(brandId);
   showToast('Liste créée.');
 }
 function duplicatePrixNetListe(listeId){
@@ -7628,6 +7702,7 @@ function duplicatePrixNetListe(listeId){
   persist('prixNetListes'); persist('listesPrixNets');
   ui.pnView='detail'; ui.pnBrandFilter=copy.brandId; ui.pnListeFilter=copy.id; ui.pnSearch='';
   render();
+  refreshBrandListesPrixNetsPanel(copy.brandId);
   showToast(`Liste dupliquée : ${items.length} référence(s) copiée(s). Les clients associés ne sont pas repris.`, 4500);
 }
 function copyPrixNetListeToTemplate(listeId){
@@ -7690,9 +7765,9 @@ function deletePrixNetListeFromDetail(listeId){
   const brandId = ui.pnBrandFilter;
   if(!deletePrixNetListe(listeId)) return;
   const remaining = listesForBrand(brandId);
-  if(remaining.length>0){ ui.pnListeFilter = remaining[0].id; }
-  else { ui.pnView='brands'; ui.pnBrandFilter='all'; ui.pnListeFilter=null; }
+  ui.pnListeFilter = remaining.length>0 ? remaining[0].id : null;
   render();
+  refreshBrandListesPrixNetsPanel(brandId);
 }
 function clearListePrixNets(listeId){
   if(!requirePerm('canDelete')) return;
@@ -7704,6 +7779,7 @@ function clearListePrixNets(listeId){
   state.listesPrixNets = state.listesPrixNets.filter(t=>t.listeId!==listeId);
   persist('listesPrixNets');
   render();
+  refreshBrandListesPrixNetsPanel(ui.pnBrandFilter);
   showToast('Liste de prix nets déplacée dans la Corbeille.');
 }
 let pnClientAssignSearch = '';
@@ -7741,6 +7817,7 @@ function refreshPnAssignSousFamilleOptions(){
   if(sel) sel.innerHTML = pnAssignSousFamilleOptionsHtml();
 }
 function openPnClientAssign(listeId){
+  modalNavLabel('openPnClientAssign', arguments);
   const l = state.prixNetListes.find(x=>x.id===listeId);
   const b = l ? state.brands.find(x=>x.id===l.brandId) : null;
   pnClientAssignSearch = '';
@@ -7911,6 +7988,7 @@ function renderListesPrixNetsTable(){
   render();
 }
 function openPrixNetForm(id){
+  modalNavLabel('openPrixNetForm', arguments);
   const t = id ? state.listesPrixNets.find(x=>x.id===id) : null;
   if(state.brands.length===0){ showToast('Ajoutez d\'abord un fournisseur.'); return; }
   const defaultBrand = t ? t.brandId : (ui.pnBrandFilter!=='all'?ui.pnBrandFilter:state.brands[0].id);
@@ -7940,7 +8018,7 @@ function openPrixNetForm(id){
       </div>
     </div>
     <div class="modal-foot">
-      ${t?`<button class="btn btn-danger" onclick="deletePrixNet('${t.id}')" style="margin-right:auto;">Supprimer</button>`:''}
+      ${t?`<button class="btn btn-danger" onclick="deletePrixNet('${t.id}', true)" style="margin-right:auto;">Supprimer</button>`:''}
       <button class="btn" onclick="closeModal()">Annuler</button>
       <button class="btn btn-primary" onclick="savePrixNet(${t?`'${t.id}'`:'null'})">Enregistrer</button>
     </div>
@@ -7994,21 +8072,23 @@ function savePrixNet(id){
   render();
   showToast('Référence enregistrée.');
 }
-function deletePrixNet(id){
+function deletePrixNet(id, fromForm){
   if(!requirePerm('canDelete')) return;
   if(!confirm('Supprimer cette référence de la liste de prix nets ? Retrouvable dans la Corbeille.')) return;
   const t = state.listesPrixNets.find(x=>x.id===id);
   if(t) moveToTrash('prixNet', `${t.reference||''} — ${t.designation||''}`.trim(), t);
   state.listesPrixNets = state.listesPrixNets.filter(t=>t.id!==id);
   persist('listesPrixNets');
-  closeModal();
+  if(fromForm) closeModal();
   render();
+  updateListesPrixNetsTableOnly();
   showToast('Référence déplacée dans la Corbeille.');
 }
 
 /* ---- Import Excel / CSV (Liste de prix nets — indépendant de l'import Tarifs) ---- */
 let importParsedRowsPN = null;
 function openImportModalPN(){
+  modalNavLabel('openImportModalPN', arguments);
   if(!requirePerm('canImport')) return;
   if(state.brands.length===0){ showToast('Ajoutez d\'abord un fournisseur.'); return; }
   importParsedRowsPN = null;
@@ -8185,6 +8265,7 @@ function confirmImportPN(){
   }, 30);
 }
 function openTarifForm(id){
+  modalNavLabel('openTarifForm', arguments);
   const t = id ? state.tarifs.find(x=>x.id===id) : null;
   if(state.brands.length===0){ showToast('Ajoutez d\'abord un fournisseur.'); return; }
   const defaultBrand = t ? t.brandId : (ui.tarifsBrandFilter!=='all'?ui.tarifsBrandFilter:state.brands[0].id);
@@ -8222,7 +8303,7 @@ function openTarifForm(id){
       <div class="helper" style="margin-top:-8px;">Renseignez le prix distributeur puis une marge (%) pour calculer automatiquement le prix conseillé installateur — ou saisissez ce dernier directement.</div>
     </div>
     <div class="modal-foot">
-      ${t?`<button class="btn btn-danger" onclick="deleteTarif('${t.id}')" style="margin-right:auto;">Supprimer</button>`:''}
+      ${t?`<button class="btn btn-danger" onclick="deleteTarif('${t.id}', true)" style="margin-right:auto;">Supprimer</button>`:''}
       <button class="btn" onclick="closeModal()">Annuler</button>
       <button class="btn btn-primary" onclick="saveTarif(${t?`'${t.id}'`:'null'})">Enregistrer</button>
     </div>
@@ -8291,15 +8372,16 @@ function saveTarif(id){
   render();
   showToast('Référence enregistrée.');
 }
-function deleteTarif(id){
+function deleteTarif(id, fromForm){
   if(!requirePerm('canDelete')) return;
   if(!confirm('Supprimer cette référence ? Retrouvable dans la Corbeille.')) return;
   const t = state.tarifs.find(x=>x.id===id);
   if(t) moveToTrash('tarif', `${t.reference||''} — ${t.designation||''}`.trim(), t);
   state.tarifs = state.tarifs.filter(t=>t.id!==id);
   persist('tarifs');
-  closeModal();
+  if(fromForm) closeModal();
   render();
+  updateTarifsTableOnly();
   showToast('Référence déplacée dans la Corbeille.');
 }
 function clearBrandTarifs(brandId){
@@ -8311,6 +8393,7 @@ function clearBrandTarifs(brandId){
   state.tarifs = state.tarifs.filter(t=>t.brandId!==brandId);
   persist('tarifs');
   render();
+  updateTarifsTableOnly();
   showToast('Tarifs déplacés dans la Corbeille.');
 }
 
@@ -8322,6 +8405,7 @@ const IMPORT_TARGETS = [
 ];
 let importParsedRows = null;
 function openImportModal(defaultTarget){
+  modalNavLabel('openImportModal', arguments);
   if(!requirePerm('canImport')) return;
   if(state.brands.length===0){ showToast('Ajoutez d\'abord un fournisseur.'); return; }
   importParsedRows = null;
@@ -11440,18 +11524,10 @@ function setBrandRemiseRule(i, key, val){
   const r = brandRemiseRulesDraft[i]; if(!r) return;
   r[key] = (key==='remiseMaxi') ? (parseFloat(val)||0) : (val||'').trim();
 }
-function openBrandTarifsShortcut(brandId){
-  if(!brandId) return;
-  closeModal();
-  ui.tarifsView = 'detail';
-  ui.tarifsBrandFilter = brandId;
-  ui.tarifsSearch = '';
-  ui.tarifsPage = 0;
-  setTab('tarifs');
-}
 let rmClientAssignSearch = '';
 let rmCurrentGroups = [];
 function openRemiseMaxiClientAssign(brandId){
+  modalNavLabel('openRemiseMaxiClientAssign', arguments);
   if(!brandId) return;
   const b = state.brands.find(x=>x.id===brandId);
   rmClientAssignSearch = '';
@@ -12251,6 +12327,7 @@ function listeDatesRangeLabel(l){
 }
 function openListeDatesModal(listeId){ openEditPrixNetListeModal(listeId); }
 function openEditPrixNetListeModal(listeId){
+  modalNavLabel('openEditPrixNetListeModal', arguments);
   const l = state.prixNetListes.find(x=>x.id===listeId);
   if(!l) return;
   openModal(`
