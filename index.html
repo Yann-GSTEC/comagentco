@@ -982,7 +982,8 @@ textarea{resize:none;overflow-y:hidden;}
 .helper{font-size:12px;color:var(--muted);margin-top:4px;}
 .section-title{font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);margin:22px 0 10px 0;}
 .section-title:first-child{margin-top:0;}
-.section-title.section-title-pill{display:inline-block;background:#AFD22A;color:#1E2A2C;padding:5px 14px;border-radius:20px;}
+.devis-form-panel[data-panel="entete"] .section-title{display:inline-block;background:#AFD22A;color:#1E2A2C;padding:5px 14px;border-radius:20px;}
+.section-title-pill{display:inline-block;background:#AFD22A;color:#1E2A2C;padding:5px 14px;border-radius:20px;}
 .divider{height:1px;background:var(--line);margin:18px 0;}
 
 .timeline{display:flex;flex-direction:column;gap:10px;}
@@ -11519,7 +11520,7 @@ function devisFormHtml(){
         `}
       </div>
 
-      <div class="section-title section-title-pill">Colonnes visibles à l'impression PDF <span class="helper" style="display:inline;">(les infos d'achat et de marge sont décochées par défaut — usage interne)</span></div>
+      <div class="section-title"><span class="section-title-pill">Colonnes visibles à l'impression PDF</span> <span class="helper" style="display:inline;">(les infos d'achat et de marge sont décochées par défaut — usage interne)</span></div>
       <div class="pill-select">
         ${PDF_COLUMN_LABELS.map(c=>`
           <label style="display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);padding:5px 12px;border-radius:20px;font-size:12.5px;font-weight:600;color:var(--ink-soft);cursor:pointer;">
@@ -11863,8 +11864,8 @@ function addFraisPortLine(brandId, montant){
 }
 function devisLinesEditorHtml(){
   return `
-      <div class="section-title section-title-pill" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-        <span>Lignes du devis</span>
+      <div class="section-title" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <span class="section-title-pill">Lignes du devis</span>
         <button type="button" class="btn btn-sm" onclick="refreshDevisLinePrices()" title="Recalcule chaque ligne avec le tarif actuel et la liste de prix nets en vigueur à la date du devis">↻ Réactualiser les prix</button>
       </div>
       <div class="autocomplete" style="margin-bottom:12px;">
@@ -11913,7 +11914,7 @@ function devisLinesEditorHtml(){
       ${devisFrancoAlertHtml()}
       ${draft.lines.length===0?'<div class="helper" style="padding:10px 0;">Utilisez la recherche ci-dessus pour ajouter des références depuis vos tarifs.</div>':''}
 
-      <div class="section-title section-title-pill">Remises et marge uniformes <span class="helper" style="display:inline;">(la remise ignore les lignes avec un prix net client ; la marge s'applique à toutes les lignes — puis ajustables ligne par ligne si besoin)</span></div>
+      <div class="section-title"><span class="section-title-pill">Remises et marge uniformes</span> <span class="helper" style="display:inline;">(la remise ignore les lignes avec un prix net client ; la marge s'applique à toutes les lignes — puis ajustables ligne par ligne si besoin)</span></div>
       <div class="field-row" style="align-items:flex-end;flex-wrap:wrap;gap:16px;">
         <div style="display:flex;gap:8px;align-items:flex-end;">
           <div class="field" style="max-width:100px;margin-bottom:0;"><label>Remise 1 (%)</label><input type="number" min="0" max="100" step="0.01" id="d_uRemise1" value="${draft.uniformRemise1!=null?draft.uniformRemise1:''}" placeholder="0"></div>
