@@ -11325,73 +11325,76 @@ function devisFormHtml(){
     </div>
     <div class="modal-body">
       <div class="devis-form-panel" data-panel="entete" style="display:${devisFormTab==='entete'?'block':'none'};">
-      <div class="field-row" style="margin-bottom:20px;">
-        <div class="field" style="max-width:140px;margin-bottom:0;"><label>Type de pièce</label>
-          <select id="d_type" onchange="draft.type=this.value; if(draft.isNew && !draft.numberEditedManually){draft.number=previewNextDevisNumber(draft.type);} if(draft.validUntilAuto!==false){draft.validUntil=defaultValidUntil(draft.type, draft.date, devisValidityBrandId());} refreshDevisModal();">
-            <option value="Devis" ${draft.type==='Devis'?'selected':''}>Devis</option>
-            <option value="Marché" ${draft.type==='Marché'?'selected':''}>Marché</option>
-          </select>
-        </div>
-        <div class="field" style="max-width:220px;margin-bottom:0;"><label>Fournisseur</label>
-          <select id="d_filterBrand" onchange="draft.filterBrandId=this.value; if(draft.validUntilAuto!==false){draft.validUntil=defaultValidUntil(draft.type, draft.date, devisValidityBrandId());} refreshDevisModal();">
-            <option value="" ${!draft.filterBrandId?'selected':''}>Tous les fournisseurs</option>
-            ${visibleBrands(draft.filterBrandId).slice().sort((a,b)=>a.name.localeCompare(b.name)).map(b=>`<option value="${b.id}" ${draft.filterBrandId===b.id?'selected':''}>${escapeHtml(b.name)}</option>`).join('')}
-          </select>
-        </div>
-        <div class="field" style="max-width:170px;margin-bottom:0;"><label>Date</label><input type="date" id="d_date" value="${draft.date}" onchange="draft.date=this.value; if(draft.validUntilAuto!==false){draft.validUntil=defaultValidUntil(draft.type, draft.date, devisValidityBrandId());} applyInstallerNetPrices(); refreshDevisModal();"></div>
-        <div class="field" style="max-width:170px;margin-bottom:0;"><label>Validité</label><input type="date" id="d_validUntil" value="${draft.validUntil||''}" onchange="draft.validUntil=this.value; draft.validUntilAuto=false;"></div>
+
+      <div class="section-title" style="margin-top:0;">Type de pièce</div>
+      <div class="field" style="max-width:160px;margin-bottom:30px;">
+        <select id="d_type" onchange="draft.type=this.value; if(draft.isNew && !draft.numberEditedManually){draft.number=previewNextDevisNumber(draft.type);} if(draft.validUntilAuto!==false){draft.validUntil=defaultValidUntil(draft.type, draft.date, devisValidityBrandId());} refreshDevisModal();">
+          <option value="Devis" ${draft.type==='Devis'?'selected':''}>Devis</option>
+          <option value="Marché" ${draft.type==='Marché'?'selected':''}>Marché</option>
+        </select>
       </div>
 
-      <div class="field" style="margin-bottom:22px;"><label>Client (société) *</label>
+      <div class="section-title">Fournisseur</div>
+      <div class="field" style="max-width:260px;margin-bottom:30px;">
+        <select id="d_filterBrand" onchange="draft.filterBrandId=this.value; if(draft.validUntilAuto!==false){draft.validUntil=defaultValidUntil(draft.type, draft.date, devisValidityBrandId());} refreshDevisModal();">
+          <option value="" ${!draft.filterBrandId?'selected':''}>Tous les fournisseurs</option>
+          ${visibleBrands(draft.filterBrandId).slice().sort((a,b)=>a.name.localeCompare(b.name)).map(b=>`<option value="${b.id}" ${draft.filterBrandId===b.id?'selected':''}>${escapeHtml(b.name)}</option>`).join('')}
+        </select>
+      </div>
+
+      <div class="section-title">Date</div>
+      <div class="field-row" style="margin-bottom:30px;">
+        <div class="field" style="max-width:170px;margin-bottom:0;"><label>Date de création</label><input type="date" id="d_date" value="${draft.date}" onchange="draft.date=this.value; if(draft.validUntilAuto!==false){draft.validUntil=defaultValidUntil(draft.type, draft.date, devisValidityBrandId());} applyInstallerNetPrices(); refreshDevisModal();"></div>
+        <div class="field" style="max-width:170px;margin-bottom:0;"><label>Date de validité</label><input type="date" id="d_validUntil" value="${draft.validUntil||''}" onchange="draft.validUntil=this.value; draft.validUntilAuto=false;"></div>
+      </div>
+
+      <div class="section-title">Destinataire de l'offre</div>
+      <div class="field" style="max-width:260px;margin-bottom:16px;"><label>Offre adressée à</label>
+        <select id="d_destinataire" onchange="draft.destinataire=this.value; if(this.value!=='Distributeur') draft.installateurId=''; refreshDevisModal();">
+          <option value="" ${!draft.destinataire?'selected':''}>— Non précisé —</option>
+          <option value="Distributeur" ${draft.destinataire==='Distributeur'?'selected':''}>Distributeur</option>
+          <option value="Installateur" ${draft.destinataire==='Installateur'?'selected':''}>Installateur (direct)</option>
+        </select>
+        <div class="helper">Totaux toujours calculés sur le Prix d'achat HT.</div>
+      </div>
+      <div class="field" style="margin-bottom:16px;"><label>Client (société) *</label>
         <div class="autocomplete">
           <input type="text" id="d_clientSearch" placeholder="Rechercher une société…" value="${escapeHtml(currentClientLabel())}" oninput="devisSearchClients(this.value)" onfocus="devisSearchClients('')" onblur="setTimeout(()=>{const b=document.getElementById('d_clientResults'); if(b) b.innerHTML='';},180)" autocomplete="off">
           <div id="d_clientResults"></div>
         </div>
       </div>
-
-      <div class="section-title" style="margin-top:0;">Destinataire de l'offre</div>
-      <div class="field-row" style="margin-bottom:22px;">
-        <div class="field" style="max-width:260px;margin-bottom:0;"><label>Offre adressée à</label>
-          <select id="d_destinataire" onchange="draft.destinataire=this.value; if(this.value!=='Distributeur') draft.installateurId=''; refreshDevisModal();">
-            <option value="" ${!draft.destinataire?'selected':''}>— Non précisé —</option>
-            <option value="Distributeur" ${draft.destinataire==='Distributeur'?'selected':''}>Distributeur</option>
-            <option value="Installateur" ${draft.destinataire==='Installateur'?'selected':''}>Installateur (direct)</option>
-          </select>
-          <div class="helper">Totaux toujours calculés sur le Prix d'achat HT.</div>
-        </div>
-        ${draft.destinataire==='Distributeur'?`
-        <div class="field" style="margin-bottom:0;"><label>Installateur concerné <span class="helper" style="display:inline;">(l'offre apparaîtra aussi sur sa fiche)</span></label>
-          <div class="autocomplete">
-            <input type="text" id="d_installerSearch" placeholder="Rechercher un client installateur…" value="${escapeHtml(currentInstallerLabel())}" oninput="devisSearchInstallers(this.value)" onfocus="devisSearchInstallers('')" onblur="setTimeout(()=>{const b=document.getElementById('d_installerResults'); if(b) b.innerHTML=''; const i=document.getElementById('d_installerSearch'); if(i) i.value=currentInstallerLabel();},180)" autocomplete="off">
-            <div id="d_installerResults"></div>
-          </div>
-          ${draft.installateurId?`<a href="#" style="font-size:12px;" onclick="event.preventDefault(); clearDevisInstaller();">✕ Retirer l'installateur</a>`:''}
-        </div>`:''}
-        <div class="field" style="max-width:260px;margin-bottom:0;"><label>Apporteur de l'affaire</label>
-          <div class="pill-select">
-            <button type="button" class="${draft.apporteurAffaire==='Agent'?'active':''}" onclick="draft.apporteurAffaire = draft.apporteurAffaire==='Agent' ? '' : 'Agent'; refreshDevisModal();">Agent</button>
-            <button type="button" class="${draft.apporteurAffaire==='Distributeur'?'active':''}" onclick="draft.apporteurAffaire = draft.apporteurAffaire==='Distributeur' ? '' : 'Distributeur'; refreshDevisModal();">Distributeur</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="section-title">Détails de l'affaire</div>
-      <div class="field-row" style="margin-bottom:22px;">
-        <div class="field" style="margin-bottom:0;"><label>Objet</label><input type="text" id="d_objet" value="${escapeHtml(draft.objet||'')}" placeholder="Ex. Sono salle de sport UFC" onchange="draft.objet=this.value;"></div>
-        <div class="field" style="margin-bottom:0;"><label>Référence</label><input type="text" id="d_reference" value="${escapeHtml(draft.reference||'')}" placeholder="Référence libre / bon de commande client" onchange="draft.reference=this.value;"></div>
-        <div class="field" style="margin-bottom:0;"><label>Bureau d'étude <span class="helper" style="display:inline;">(facultatif)</span></label><input type="text" id="d_bureauEtude" value="${escapeHtml(draft.bureauEtude||'')}" placeholder="Nom du bureau d'étude" onchange="draft.bureauEtude=this.value;"></div>
-      </div>
-
-      <div class="field" style="margin-bottom:22px;"><label>À l'attention de <span class="helper" style="display:inline;">(contact chez le client, affiché sur le PDF)</span></label>
+      <div class="field" style="margin-bottom:30px;"><label>À l'attention de <span class="helper" style="display:inline;">(contact chez le client, affiché sur le PDF)</span></label>
         <div class="autocomplete">
           <input type="text" id="d_attentionA" value="${escapeHtml(draft.attentionA||'')}" placeholder="${draft.clientId?'Rechercher un contact du client…':'Sélectionnez d\'abord un client'}" oninput="draft.attentionA=this.value; devisSearchAttention(this.value);" onfocus="devisSearchAttention('')" onblur="setTimeout(()=>{const b=document.getElementById('d_attentionResults'); if(b) b.innerHTML='';},180)" autocomplete="off">
           <div id="d_attentionResults"></div>
         </div>
       </div>
 
+      ${draft.destinataire==='Distributeur'?`
+      <div class="section-title">Installateur concerné</div>
+      <div class="field" style="margin-bottom:30px;"><label>Installateur concerné <span class="helper" style="display:inline;">(l'offre apparaîtra aussi sur sa fiche)</span></label>
+        <div class="autocomplete">
+          <input type="text" id="d_installerSearch" placeholder="Rechercher un client installateur…" value="${escapeHtml(currentInstallerLabel())}" oninput="devisSearchInstallers(this.value)" onfocus="devisSearchInstallers('')" onblur="setTimeout(()=>{const b=document.getElementById('d_installerResults'); if(b) b.innerHTML=''; const i=document.getElementById('d_installerSearch'); if(i) i.value=currentInstallerLabel();},180)" autocomplete="off">
+          <div id="d_installerResults"></div>
+        </div>
+        ${draft.installateurId?`<a href="#" style="font-size:12px;" onclick="event.preventDefault(); clearDevisInstaller();">✕ Retirer l'installateur</a>`:''}
+      </div>
+      `:''}
+
+      <div class="section-title">Détails de l'affaire</div>
+      <div class="field" style="margin-bottom:16px;"><label>Objet</label><input type="text" id="d_objet" value="${escapeHtml(draft.objet||'')}" placeholder="Ex. Sono salle de sport UFC" onchange="draft.objet=this.value;"></div>
+      <div class="field" style="margin-bottom:16px;"><label>Référence</label><input type="text" id="d_reference" value="${escapeHtml(draft.reference||'')}" placeholder="Référence libre / bon de commande client" onchange="draft.reference=this.value;"></div>
+      <div class="field" style="margin-bottom:16px;"><label>Bureau d'étude <span class="helper" style="display:inline;">(facultatif)</span></label><input type="text" id="d_bureauEtude" value="${escapeHtml(draft.bureauEtude||'')}" placeholder="Nom du bureau d'étude" onchange="draft.bureauEtude=this.value;"></div>
+      <div class="field" style="margin-bottom:30px;"><label>Architecte <span class="helper" style="display:inline;">(facultatif)</span></label><input type="text" id="d_architecte" value="${escapeHtml(draft.architecte||'')}" placeholder="Nom de l'architecte" onchange="draft.architecte=this.value;"></div>
+
       <div class="section-title">Suivi commercial</div>
-      <div class="field-row">
-        <div class="field" style="max-width:170px;margin-bottom:0;"><label>Date de relance <span class="helper" style="display:inline;">(facultatif)</span></label><input type="date" id="d_dateRelance" value="${draft.dateRelance||''}" onchange="draft.dateRelance=this.value;"></div>
+      <div class="field" style="max-width:260px;margin-bottom:16px;"><label>Apporteur de l'affaire</label>
+        <div class="pill-select">
+          <button type="button" class="${draft.apporteurAffaire==='Agent'?'active':''}" onclick="draft.apporteurAffaire = draft.apporteurAffaire==='Agent' ? '' : 'Agent'; refreshDevisModal();">Agent</button>
+          <button type="button" class="${draft.apporteurAffaire==='Distributeur'?'active':''}" onclick="draft.apporteurAffaire = draft.apporteurAffaire==='Distributeur' ? '' : 'Distributeur'; refreshDevisModal();">Distributeur</button>
+        </div>
+      </div>
+      <div class="field-row" style="margin-bottom:16px;">
         <div class="field" style="max-width:200px;margin-bottom:0;"><label>Affaire prescrite</label>
           <select id="d_affairePrescrite" onchange="draft.affairePrescrite=(this.value==='oui');">
             <option value="non" ${!draft.affairePrescrite?'selected':''}>Non</option>
@@ -11405,6 +11408,7 @@ function devisFormHtml(){
           </select>
         </div>
       </div>
+      <div class="field" style="max-width:170px;margin-bottom:0;"><label>Date de relance <span class="helper" style="display:inline;">(facultatif)</span></label><input type="date" id="d_dateRelance" value="${draft.dateRelance||''}" onchange="draft.dateRelance=this.value;"></div>
       </div>
 
       <div class="devis-form-panel" data-panel="articles" style="display:${devisFormTab==='articles'?'block':'none'};">
