@@ -11023,7 +11023,7 @@ function priceHistoryRows(reference, scope){
     (d.lines||[]).forEach(l=>{
       if((l.reference||'').trim().toLowerCase()!==refNorm) return;
       rows.push({
-        date:d.date, number:d.number, status:d.status, clientName:clientDisplayName(c),
+        date:d.date, number:d.number, status:d.status, clientName:clientDisplayName(c), etatAffaire:d.etatAffaire||'',
         qty:l.qty, prixUnitaire:l.prixUnitaire, prixAchat:lineDistribUnit(l), prixClient:l.prixClient
       });
     });
@@ -11046,19 +11046,22 @@ function openPriceHistoryModal(reference, scope){
       <div class="helper" style="margin-bottom:10px;">Pour ${historyScopeLabel(scope)} — ${rows.length} ligne(s) trouvée(s) sur les devis existants.</div>
       ${rows.length===0?'<div class="helper">Aucun historique trouvé pour cette référence dans ce périmètre.</div>':`
       <div class="table-wrap"><table>
-        <thead><tr><th>Date</th><th>N° devis</th><th>Statut</th><th>Client</th><th>Qté</th><th>PU Tarif</th><th>Prix d'achat HT</th><th>Prix de vente HT</th></tr></thead>
-        <tbody>${rows.map(r=>`
+        <thead><tr><th>Date</th><th>N° devis</th><th>Statut</th><th>État de l'affaire</th><th>Client</th><th>Qté</th><th>PU Tarif</th><th>Prix d'achat HT</th><th>Prix de vente HT</th></tr></thead>
+        <tbody>${rows.map(r=>{
+          const oc = etatAffaireColor(etatAffaireOutcome({etatAffaire:r.etatAffaire}));
+          return `
           <tr>
             <td style="white-space:nowrap;">${fmtDate(r.date)}</td>
             <td>${escapeHtml(r.number||'—')}</td>
             <td><span class="status-pill status-${r.status}">${escapeHtml(r.status||'')}</span></td>
+            <td><span class="status-pill" style="background:${oc.bg};color:${oc.fg};">${escapeHtml(r.etatAffaire||'—')}</span></td>
             <td style="font-weight:600;">${escapeHtml(r.clientName)}</td>
             <td class="num">${r.qty}</td>
             <td class="num">${fmtMoney(r.prixUnitaire)}</td>
             <td class="num">${fmtMoney(r.prixAchat)}</td>
             <td class="num">${r.prixClient?fmtMoney(r.prixClient):'—'}</td>
           </tr>
-        `).join('')}</tbody>
+        `;}).join('')}</tbody>
       </table></div>`}
     </div>
     <div class="modal-foot"><button class="btn btn-primary" onclick="closePriceHistoryModal()">◀ Retour au devis</button></div>
@@ -11311,8 +11314,8 @@ function devisFormHtml(){
       ${!draft.isNew?`<button class="btn btn-danger" onclick="deleteDevis(draft.id); closeModal();" style="margin-right:auto;">Supprimer</button>`:''}
       ${!draft.isNew?`<button class="btn" onclick="duplicateDraftDevis()" title="Crée une copie modifiable de ce ${draft.type==='Marché'?'marché':'devis'} avec un nouveau numéro">⧉ Dupliquer</button>`:''}
       <button class="btn" onclick="duplicateDevisToTemplate()" title="Enregistre les lignes et les notes de ce devis comme modèle réutilisable, dans le sous-onglet Modèles de devis">📐 Dupliquer en modèle de devis</button>
-      <button class="btn" onclick="exportDevisPdf(draft.id);" title="Télécharge le PDF tel qu'affiché à l'écran, sans passer par l'étape d'enregistrement">⇩ Télécharger PDF</button>
-      <button class="btn" onclick="saveDraftDevis((id)=>exportDevisPdf(id, 'preview'), true);">Aperçu du PDF</button>
+      <button class="btn" onclick="exportDevisPdf(draft);" title="Télécharge le PDF tel qu'affiché à l'écran, sans passer par l'étape d'enregistrement">⇩ Télécharger PDF</button>
+      <button class="btn" onclick="exportDevisPdf(draft, 'preview');" title="Prévisualise le PDF tel qu'affiché à l'écran, sans passer par l'étape d'enregistrement">Aperçu du PDF</button>
       <button class="btn btn-brass" onclick="saveDraftAndOpenSend();" title="Envoyer le devis par email (mode gratuit sans configuration, ou automatique si Outlook est connecté dans Paramètres)">✉ Enregistrer et envoyer</button>
       <button class="btn btn-primary" onclick="saveDraftDevis(null, true)">Enregistrer</button>
     </div>
@@ -11737,6 +11740,7 @@ const DEVIS_LINES_COLUMNS = [
   {key:'typeManuel', label:'Type', defaultWidth:90},
   {key:'ref', label:'Code article', defaultWidth:70},
   {key:'desig', label:'Désignation', defaultWidth:260, center:true},
+  {key:'delai', label:'Délai', defaultWidth:90},
   {key:'commentInterne', label:'Commentaire interne', defaultWidth:160},
   {key:'qty', label:'Qté', defaultWidth:110},
   {key:'puTarif', label:'PU Tarif', defaultWidth:110},
@@ -11794,7 +11798,7 @@ function devisLinesRowsHtml(){
       return `
       <tr data-title-row="1">
         ${dragHandle}
-        <td colspan="13" style="background:var(--surface-2);padding:4px 8px;">
+        <td colspan="14" style="background:var(--surface-2);padding:4px 8px;">
           <div class="rich-editable" contenteditable="true" data-line-desig="${i}" data-placeholder="Titre de section ou commentaire libre…" style="font-weight:700;" oninput="draft.lines[${i}].designation=this.innerHTML;" onpaste="handleRichPaste(event)">${l.designation||''}</div>
         </td>
         <td><button class="btn btn-sm btn-ghost btn-danger" onclick="removeDevisLine(${i})">✕</button></td>
@@ -11818,6 +11822,7 @@ function devisLinesRowsHtml(){
         <div id="inlineRefResults_${i}" class="autocomplete-list" style="position:absolute;top:100%;left:0;z-index:80;min-width:260px;"></div>
       </td>
       <td><div class="rich-editable" contenteditable="true" data-line-desig="${i}" data-placeholder="Désignation…" title="F3 historique prix (ce client) · F4 (département) · F5 (tous les clients) · F6 (famille / sous-famille)" oninput="draft.lines[${i}].designation=this.innerHTML;" onpaste="handleRichPaste(event)">${l.designation||''}</div>${l.complementInfo?`<div style="color:var(--brass);font-weight:600;font-size:11px;margin-top:2px;" title="Complément info du tarif — n'apparaît jamais sur le PDF">⚠ ${escapeHtml(l.complementInfo)}</div>`:''}</td>
+      <td><input type="text" value="${escapeHtml(l.delai||'')}" placeholder="Ex. 4 semaines" title="Apparaît sur le PDF si au moins une ligne a un délai renseigné" style="font-size:12px;" onchange="draft.lines[${i}].delai=this.value;"></td>
       <td><input type="text" value="${escapeHtml(l.commentInterne||'')}" placeholder="Commentaire interne…" title="N'apparaît jamais sur le PDF ni l'Excel — usage interne uniquement" style="font-size:12px;" onchange="draft.lines[${i}].commentInterne=this.value;"></td>
       <td><input type="number" data-nfmt="1" min="0" step="1" value="${l.qty}" style="font-weight:700;text-align:center;" onchange="devisLineSetQty(${i}, this.value)"></td>
       <td><input type="number" data-nfmt="1" min="0" step="0.01" value="${l.prixUnitaire?l.prixUnitaire:''}" placeholder="0" onchange="draft.lines[${i}].prixUnitaire=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
@@ -12902,9 +12907,13 @@ async function exportDevisPdf(id, mode){
 
   /* ---------- Tableau des lignes ---------- */
   const cols = d.pdfColumns || DEFAULT_PDF_COLUMNS;
+  const hasTypeManuel = (d.lines||[]).some(l=>!l.isTitleLine && (l.typeManuel||'').trim());
+  const hasDelai = (d.lines||[]).some(l=>!l.isTitleLine && (l.delai||'').trim());
   const colDefs = [
+    {key:'typeManuel', head:'Type', show:hasTypeManuel, get:l=>l.typeManuel||'', align:'left', width:20},
     {key:'ref', head:'Code Article', always:true, get:l=>l.reference, align:'left', width:24},
     {key:'desig', head:'Désignation', get:l=>stripHtml(l.designation)||'', align:'center', width:'auto'},
+    {key:'delai', head:'Délai', show:hasDelai, get:l=>l.delai||'', align:'center', width:20},
     {key:'qty', head:'Qté', get:l=>String(l.qty), align:'center', width:14},
     {key:'puht', head:'PU Tarif HT', get:l=>fmtMoneyPdf(l.prixUnitaire), align:'right', width:20},
     {key:'remise1', head:'Remise 1', get:l=>(l.remisePct1||0)+' %', align:'right', width:16},
@@ -12914,7 +12923,7 @@ async function exportDevisPdf(id, mode){
     {key:'marge', head:'Marge', get:l=>{const m=lineMargin(l); return (l.prixClient && Math.abs(m.pct)>=0.005) ? m.pct.toFixed(2)+' %' : '—';}, align:'right', width:16},
     {key:'puclient', head:'Prix de vente conseillé HT', get:l=>l.prixClient?fmtMoneyPdf(l.prixClient):'—', align:'right', width:20},
     {key:'totalht', head:'Total HT', get:l=>fmtMoneyPdf(lineTotalHT(l, d.destinataire)), align:'right', width:22},
-  ].filter(c=>c.always || cols[c.key]);
+  ].filter(c=>c.always || c.show || cols[c.key]);
 
   const rows = (d.lines||[]).map(l=>{
     if(l.isTitleLine){
