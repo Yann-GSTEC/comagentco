@@ -3329,9 +3329,11 @@ function refreshBrandContactsTable(){
   if(body) body.innerHTML = brandContactsRowsHtml();
 }
 let pendingLogoData = null;
+let pendingAttachmentData = null; // {name, type, dataUrl} — pièce jointe envoyée automatiquement avec les devis de ce fournisseur
 function openBrandForm(id){
   const b = id ? state.brands.find(x=>x.id===id) : null;
   pendingLogoData = b ? (b.logo||null) : null;
+  pendingAttachmentData = b ? (b.pieceJointeMail||null) : null;
   brandColorDraft = {
     mode: (b && b.colorMode==='manual') ? 'manual' : 'auto',
     auto: b ? (b.colors||null) : null,
@@ -3355,6 +3357,7 @@ function openBrandForm(id){
       <button type="button" class="brand-form-tab" data-tab="fraisport" onclick="switchBrandFormTab('fraisport')">Frais de port</button>
       <button type="button" class="brand-form-tab" data-tab="departements" onclick="switchBrandFormTab('departements')">Départements représentés</button>
       <button type="button" class="brand-form-tab" data-tab="signature" onclick="switchBrandFormTab('signature')">Signature de mail</button>
+      <button type="button" class="brand-form-tab" data-tab="piecejointe" onclick="switchBrandFormTab('piecejointe')">Pièce jointe mail</button>
     </div>
     <div class="modal-body">
 
@@ -3453,6 +3456,20 @@ function openBrandForm(id){
         </div>
       </div>
 
+      <div class="brand-form-panel" data-panel="piecejointe" style="display:none;">
+        <div class="helper" style="margin-bottom:12px;">
+          Le document déposé ici (fiche produit, catalogue, conditions générales…) est joint automatiquement à chaque email d'envoi d'un devis <strong>concernant ce fournisseur</strong>, en plus du PDF du devis — que l'envoi se fasse via Outlook connecté (pièce jointe automatique) ou en mode gratuit sans configuration (fichier téléchargé à glisser dans le brouillon, comme le PDF).
+        </div>
+        <div class="field">
+          <label>Document à joindre</label>
+          <div id="attachmentPreviewWrap" style="margin-bottom:10px;">${renderAttachmentPreview()}</div>
+          <div class="upload-zone" onclick="document.getElementById('f_attachment').click()">
+            <input type="file" id="f_attachment" onchange="handleBrandAttachmentFile(event)">
+            <div class="helper">Cliquez pour choisir un fichier (PDF, Word, image…) — un seul document par fournisseur.</div>
+          </div>
+        </div>
+      </div>
+
       <div class="brand-form-panel" data-panel="signature" style="display:none;">
         <div class="helper" style="margin-bottom:12px;">
           Si elle est renseignée, cette signature remplace automatiquement votre signature habituelle dans l'email envoyé pour un devis <strong>ne concernant que ce fournisseur</strong> (bouton "Enregistrer et envoyer"). Laissez ce champ vide pour continuer à utiliser votre signature par défaut (Paramètres → Société).
@@ -3484,6 +3501,24 @@ function renderLogoPreview(){
     <img src="${pendingLogoData}" alt="Logo" style="max-width:140px;max-height:70px;object-fit:contain;border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff;">
     <button type="button" class="btn btn-sm btn-ghost btn-danger" onclick="pendingLogoData=null; document.getElementById('logoPreviewWrap').innerHTML=renderLogoPreview(); brandColorLogoChanged();">Retirer le logo</button>
   </div>`;
+}
+function renderAttachmentPreview(){
+  if(!pendingAttachmentData) return '<div class="helper">Aucun document pour le moment.</div>';
+  return `<div style="display:flex;align-items:center;gap:12px;">
+    <div class="chip" style="background:#eef1f6;">📎 ${escapeHtml(pendingAttachmentData.name)}</div>
+    <button type="button" class="btn btn-sm btn-ghost btn-danger" onclick="pendingAttachmentData=null; document.getElementById('attachmentPreviewWrap').innerHTML=renderAttachmentPreview();">Retirer le document</button>
+  </div>`;
+}
+function handleBrandAttachmentFile(evt){
+  const file = evt.target.files[0];
+  if(!file) return;
+  if(file.size > 8*1024*1024){ showToast('Ce fichier dépasse 8 Mo — choisissez un document plus léger.'); evt.target.value=''; return; }
+  const reader = new FileReader();
+  reader.onload = (e)=>{
+    pendingAttachmentData = { name: file.name, type: file.type||'application/octet-stream', dataUrl: e.target.result };
+    document.getElementById('attachmentPreviewWrap').innerHTML = renderAttachmentPreview();
+  };
+  reader.readAsDataURL(file);
 }
 let brandColorDraft = {mode:'auto',auto:null,c1:'#3A86FF',c2:'',effect:'moitie',text:'auto'};
 function brandDraftColors(){
@@ -3636,6 +3671,7 @@ function saveBrand(id){
     emailSignature: (document.getElementById('f_emailSignatureRich').innerText || '').trim().replace(/\n{2,}/g, '\n'),
     emailSignatureHtml: document.getElementById('f_emailSignatureRich').innerHTML.trim(),
     logo: pendingLogoData || null,
+    pieceJointeMail: pendingAttachmentData || null,
     colorMode: brandColorDraft.mode,
     colorManual: [brandColorDraft.c1, brandColorDraft.c2].filter(Boolean),
     colorEffect: brandColorDraft.effect || 'moitie',
@@ -5080,6 +5116,7 @@ function openClientForm(id){
       <div class="field-row">
         <div class="field"><label>Nom</label><input type="text" id="f_name" value="${c?escapeHtml(c.name):''}" placeholder="Nom de la société ou du client"></div>
         <div class="field"><label>Site Internet</label><input type="text" id="f_site" value="${c?escapeHtml(c.siteInternet||''):''}"></div>
+        <div class="field" style="max-width:160px;"><label>Code client <span class="helper" style="display:inline;">(facultatif)</span></label><input type="text" id="f_codeClient" value="${c?escapeHtml(c.codeClient||''):''}"></div>
       </div>
       <div class="field-row">
         <div class="field"><label>Téléphone principal</label><input type="tel" id="f_telephonePrincipal" value="${c?escapeHtml(formatPhoneFr(c.telephonePrincipal||'')):''}" onchange="this.value=formatPhoneFr(this.value)"></div>
@@ -5326,6 +5363,7 @@ function saveClient(id){
     pays: document.getElementById('f_pays').value.trim(),
     acceptEmailing: document.getElementById('f_acceptEmailing').checked,
     siteInternet: document.getElementById('f_site').value.trim(),
+    codeClient: document.getElementById('f_codeClient').value.trim(),
     telephonePrincipal: formatPhoneFr(document.getElementById('f_telephonePrincipal').value),
     emailPrincipal: document.getElementById('f_emailPrincipal').value.trim(),
     famille: document.getElementById('f_famille').value.trim(),
@@ -11104,6 +11142,7 @@ function devisFormHtml(){
       </h3>
       <div style="display:flex;align-items:center;gap:10px;">
         ${draft.pdfImportRawText?`<button type="button" class="btn btn-sm btn-ghost" onclick="showRawPdfImportText()">📄 Voir le texte extrait du PDF</button>`:''}
+        ${draft.lines && draft.lines.length?`<button type="button" class="btn btn-sm btn-ghost" onclick="exportDevisExcel(draft)" title="Télécharge ce devis au format Excel">⇩ Excel</button>`:''}
         ${!draft.isNew?`<button type="button" class="btn btn-sm btn-ghost" onclick="openDevisHistoryModal()">🕒 Versions et historique</button>`:''}
         <button class="close-x" onclick="closeDevisFormWithCheck()">✕</button>
       </div>
@@ -11162,6 +11201,13 @@ function devisFormHtml(){
             <input type="text" id="d_attentionA" value="${escapeHtml(draft.attentionA||'')}" placeholder="${draft.clientId?'Rechercher un contact du client…':'Sélectionnez d\'abord un client'}" oninput="draft.attentionA=this.value; devisSearchAttention(this.value);" onfocus="devisSearchAttention('')" onblur="setTimeout(()=>{const b=document.getElementById('d_attentionResults'); if(b) b.innerHTML='';},180)" autocomplete="off">
             <div id="d_attentionResults"></div>
           </div>
+        </div>
+        <div class="field" style="max-width:170px;"><label>Date de relance <span class="helper" style="display:inline;">(facultatif)</span></label><input type="date" id="d_dateRelance" value="${draft.dateRelance||''}" onchange="draft.dateRelance=this.value;"></div>
+        <div class="field" style="max-width:150px;"><label>Affaire prescrite</label>
+          <select id="d_affairePrescrite" onchange="draft.affairePrescrite=(this.value==='oui');">
+            <option value="non" ${!draft.affairePrescrite?'selected':''}>Non</option>
+            <option value="oui" ${draft.affairePrescrite?'selected':''}>Oui</option>
+          </select>
         </div>
       </div>
 
@@ -13179,6 +13225,65 @@ function saveDraftAndOpenSend(){
   if(draft.lines.length===0){ showToast('Ajoutez au moins une ligne au devis.'); return; }
   saveDraftDevis((id)=>openSendDevisModal(id));
 }
+function downloadDataUrl(dataUrl, filename){
+  const a = document.createElement('a');
+  a.href = dataUrl; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+}
+function dataUrlToBase64(dataUrl){
+  return String(dataUrl||'').split(',')[1] || '';
+}
+/* Fournisseur(s) concerné(s) par un devis, avec pièce jointe mail configurée */
+function brandAttachmentsForDevis(d){
+  const brandIds = [...new Set((d.lines||[]).map(l=>l.brandId))].filter(Boolean);
+  return brandIds.map(id=>state.brands.find(b=>b.id===id)).filter(b=>b && b.pieceJointeMail && b.pieceJointeMail.dataUrl);
+}
+function buildDevisExcelWorkbook(d){
+  const cols = d.pdfColumns || DEFAULT_PDF_COLUMNS;
+  const colDefs = [
+    {key:'ref', head:'Code Article', always:true, get:l=>l.reference||''},
+    {key:'desig', head:'Désignation', get:l=>stripHtml(l.designation)||''},
+    {key:'qty', head:'Qté', get:l=>l.qty||0},
+    {key:'puht', head:'PU Tarif HT', get:l=>+(l.prixUnitaire||0)},
+    {key:'remise1', head:'Remise 1 (%)', get:l=>+(l.remisePct1||0)},
+    {key:'remise2', head:'Remise 2 (%)', get:l=>+(l.remisePct2||0)},
+    {key:'remise3', head:'Remise 3 (%)', get:l=>+(l.remisePct3||0)},
+    {key:'pudistri', head:"Prix d'achat HT", get:l=>+(lineDistribUnit(l)||0)},
+    {key:'marge', head:'Marge (%)', get:l=>{const m=lineMargin(l); return (l.prixClient && Math.abs(m.pct)>=0.005) ? +m.pct.toFixed(2) : '';}},
+    {key:'puclient', head:'Prix de vente conseillé HT', get:l=>l.prixClient?+l.prixClient:''},
+    {key:'totalht', head:'Total HT', get:l=>+(lineTotalHT(l, d.destinataire)||0)},
+  ].filter(c=>c.always || cols[c.key]);
+  const c = state.clients.find(x=>x.id===d.clientId);
+  const aoaHead = [
+    ['N° '+(d.type||'Devis'), d.number||''],
+    ['Client (société)', clientSocieteLabel(d.clientId)],
+    ['Date', fmtDate(d.date)],
+    ['Validité', d.validUntil?fmtDate(d.validUntil):''],
+    ['Objet', d.objet||''],
+    []
+  ];
+  const body = (d.lines||[]).map(l=>{
+    if(l.isTitleLine) return [stripHtml(l.designation)||''];
+    return colDefs.map(cdef=>cdef.get(l));
+  });
+  const aoa = [...aoaHead, colDefs.map(cdef=>cdef.head), ...body];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = colDefs.map(cdef=>({wch: cdef.key==='desig'?42:16}));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, (d.number||'Devis').replace(/[^\w\-]+/g,'_').slice(0,31));
+  return { wb, filename: `${d.number}.xlsx` };
+}
+function exportDevisExcel(id){
+  const d = (id && typeof id==='object') ? id : (state.devis.find(x=>x.id===id) || (draft && draft.id===id ? draft : null));
+  if(!d){ showToast('Enregistrez le devis avant export.'); return; }
+  const { wb, filename } = buildDevisExcelWorkbook(d);
+  XLSX.writeFile(wb, filename);
+  return filename;
+}
+function devisExcelBase64(d){
+  if(!d) return '';
+  const { wb } = buildDevisExcelWorkbook(d);
+  return XLSX.write(wb, {type:'base64', bookType:'xlsx'});
+}
 function openSendDevisModal(id){
   const d = state.devis.find(x=>x.id===id);
   if(!d){ showToast("Enregistrez le devis avant de l'envoyer."); return; }
@@ -13272,13 +13377,20 @@ async function confirmSendDevisMail(id, soleBrandId){
   if(btn){ btn.disabled = true; btn.textContent = 'Envoi en cours…'; }
   try{
     const token = await getOutlookAccessToken();
+    const d = state.devis.find(x=>x.id===id) || (draft && draft.id===id ? draft : null);
     const pdf = await exportDevisPdf(id, 'base64');
     if(!pdf) throw new Error('Impossible de générer le PDF du devis.');
-    await sendMailViaGraph(token, { toEmails, ccEmails, subject, body: htmlBody, isHtml:true, attachmentName: pdf.filename, attachmentBase64: pdf.base64 });
+    const xlsxFilename = `${(d&&d.number)||'devis'}.xlsx`;
+    const xlsxBase64 = devisExcelBase64(d);
+    const extraAttachments = [{ name: xlsxFilename, contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: xlsxBase64 }];
+    brandAttachmentsForDevis(d).forEach(b=>{
+      extraAttachments.push({ name: b.pieceJointeMail.name, contentType: b.pieceJointeMail.type||'application/octet-stream', base64: dataUrlToBase64(b.pieceJointeMail.dataUrl) });
+    });
+    await sendMailViaGraph(token, { toEmails, ccEmails, subject, body: htmlBody, isHtml:true, attachmentName: pdf.filename, attachmentBase64: pdf.base64, extraAttachments });
     markDevisSent(id);
     closeModal();
     render();
-    showToast('Devis envoyé par email via Outlook — statut passé à "Envoyé".');
+    showToast('Devis envoyé par email via Outlook, avec le PDF, le fichier Excel et les pièces jointes du fournisseur — statut passé à "Envoyé".', 6000);
   }catch(e){
     console.error(e);
     if(btn){ btn.disabled = false; btn.textContent = 'Envoyer'; }
@@ -13293,13 +13405,18 @@ async function confirmSendDevisMailFallback(id, signaturePlain){
   const btn = document.getElementById('sendmail_btn');
   if(btn){ btn.disabled = true; btn.textContent = 'Préparation…'; }
   try{
+    const d = state.devis.find(x=>x.id===id) || (draft && draft.id===id ? draft : null);
     await exportDevisPdf(id); // téléchargement classique du PDF (aucune configuration requise)
+    exportDevisExcel(d); // téléchargement du devis au format Excel, en plus du PDF
+    const attBrands = brandAttachmentsForDevis(d);
+    attBrands.forEach(b=>downloadDataUrl(b.pieceJointeMail.dataUrl, b.pieceJointeMail.name));
     const mailto = `mailto:${encodeURIComponent(toRaw)}?${ccRaw.trim()?`cc=${encodeURIComponent(ccRaw.trim())}&`:''}subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     window.location.href = mailto;
     markDevisSent(id);
     closeModal();
     render();
-    showToast('PDF téléchargé et statut passé à "Envoyé" — glissez le PDF dans le brouillon qui vient de s\'ouvrir.', 5500);
+    const fichierMsg = attBrands.length ? ` et ${attBrands.length} pièce${attBrands.length>1?'s':''} jointe${attBrands.length>1?'s':''} du fournisseur` : '';
+    showToast(`PDF et Excel téléchargés${fichierMsg}, statut passé à "Envoyé" — glissez les fichiers téléchargés dans le brouillon qui vient de s'ouvrir.`, 6500);
   }catch(e){
     console.error(e);
     if(btn){ btn.disabled = false; btn.textContent = 'Télécharger le PDF + ouvrir le brouillon'; }
