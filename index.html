@@ -667,10 +667,10 @@ button{font-family:inherit;}
   width:150px;height:150px;border-radius:20px;object-fit:contain;flex-shrink:0;
 }
 .brand-mark span{font-weight:700;font-size:18px;}
-.nav{display:flex;flex-direction:column;gap:2px;flex:1;}
+.nav{display:flex;flex-direction:column;gap:5px;flex:1;}
 .nav-item{
   display:flex;align-items:center;gap:10px;
-  padding:9px 10px;
+  padding:11px 12px;
   border-radius:8px;
   cursor:pointer;
   color:var(--ink-soft);
@@ -693,9 +693,9 @@ button{font-family:inherit;}
   line-height:1.5;
 }
 
-.main{flex:1;min-width:0;margin-left:220px;padding:26px 34px 60px 34px;}
+.main{flex:1;min-width:0;margin-left:220px;padding:38px 48px 72px 48px;}
 #app.report-fullscreen .sidebar{display:none;}
-#app.report-fullscreen .main{margin-left:0;padding:20px 26px 60px;max-width:none;}
+#app.report-fullscreen .main{margin-left:0;padding:28px 36px 72px;max-width:none;}
 .layout-toggle{
   display:flex;align-items:center;gap:6px;
   border:1px solid var(--line);background:var(--surface-2);
@@ -706,9 +706,9 @@ button{font-family:inherit;}
 .layout-toggle:hover{border-color:var(--accent);color:var(--accent);}
 .topbar{
   display:flex;justify-content:space-between;align-items:flex-start;
-  margin-bottom:22px;flex-wrap:wrap;gap:10px;
+  margin-bottom:32px;flex-wrap:wrap;gap:14px;
 }
-.topbar h1{font-size:22px;margin:0 0 4px 0;font-weight:700;}
+.topbar h1{font-size:22px;margin:0 0 7px 0;font-weight:700;}
 .topbar .sub{color:var(--ink-soft);font-size:13px;}
 .btn{
   display:inline-flex;align-items:center;gap:7px;
@@ -742,12 +742,12 @@ button{font-family:inherit;}
   box-shadow:var(--shadow);
 }
 .card[onclick]:hover{border-color:var(--accent);box-shadow:0 2px 10px rgba(0,0,0,.08);}
-.card-pad{padding:20px;}
-.grid{display:grid;gap:16px;}
+.card-pad{padding:28px;}
+.grid{display:grid;gap:24px;}
 .grid-4{grid-template-columns:repeat(4,1fr);}
 .grid-3{grid-template-columns:repeat(3,1fr);}
 .grid-2{grid-template-columns:2fr 1fr;}
-.settings-top-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+.settings-top-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;}
 @media (max-width:1000px){.settings-top-grid{grid-template-columns:1fr;}}
 .param-subnav{display:flex;flex-direction:column;gap:4px;min-width:190px;flex-shrink:0;}
 .param-subnav button{text-align:left;padding:10px 16px;border-radius:20px;border:1px solid transparent;background:transparent;color:var(--ink-soft);font-size:13.5px;cursor:pointer;}
@@ -761,12 +761,12 @@ button{font-family:inherit;}
   .grid-2{grid-template-columns:1fr;}
 }
 
-.kpi{padding:18px 20px;}
-.kpi .label{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;margin-bottom:8px;}
+.kpi{padding:24px 26px;}
+.kpi .label{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;margin-bottom:11px;}
 .kpi .value{font-family:'Space Grotesk';font-size:26px;font-weight:700;}
-.kpi .delta{font-size:12px;margin-top:6px;color:var(--muted);}
+.kpi .delta{font-size:12px;margin-top:9px;color:var(--muted);}
 
-.dash-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px;}
+.dash-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;margin-bottom:28px;}
 @media (max-width:1000px){.dash-grid{grid-template-columns:repeat(2,1fr);}}
 .dash-card{position:relative;min-width:0;}
 .dash-card-tools{position:absolute;top:8px;right:8px;display:flex;align-items:center;gap:4px;opacity:.25;transition:opacity .15s;z-index:2;}
@@ -783,10 +783,10 @@ button{font-family:inherit;}
 table{width:100%;border-collapse:collapse;}
 th{
   text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;
-  color:var(--muted);font-weight:600;padding:9px 12px;border-bottom:1px solid var(--line);
+  color:var(--muted);font-weight:600;padding:13px 16px;border-bottom:1px solid var(--line);
   white-space:nowrap;
 }
-td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:13.5px;}
+td{padding:15px 16px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:13.5px;}
 tbody tr:hover{background:var(--surface-2);}
 .contacts-sheet th{background:var(--surface-2);}
 .contacts-sheet td{font-size:12.5px;padding:7px 12px;}
@@ -842,7 +842,7 @@ body.rz-resizing{cursor:col-resize !important;user-select:none !important;}
 .card-resize-handle-w:hover{background:var(--line);}
 .card-resize-handle:hover{background:linear-gradient(135deg, transparent 50%, var(--accent) 50%);}
 .card{position:relative;}
-.table-actions{display:flex;gap:6px;justify-content:flex-end;}
+.table-actions{display:flex;gap:10px;justify-content:flex-end;}
 
 .chip{
   display:inline-flex;align-items:center;gap:6px;
@@ -860,13 +860,13 @@ body.rz-resizing{cursor:col-resize !important;user-select:none !important;}
 .status-Refusé{background:#F7E7E4;color:var(--danger);}
 
 input[type=text],input[type=number],input[type=email],input[type=tel],input[type=date],input[type=password],select,textarea{
-  width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:7px;
+  width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:7px;
   font-family:inherit;font-size:13.5px;background:#fff;color:var(--ink);
 }
 input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent);}
-label{display:block;font-size:12px;font-weight:600;color:var(--ink-soft);margin-bottom:5px;}
-.field{margin-bottom:14px;}
-.field-row{display:flex;gap:12px;}
+label{display:block;font-size:12px;font-weight:600;color:var(--ink-soft);margin-bottom:8px;}
+.field{margin-bottom:22px;}
+.field-row{display:flex;gap:18px;}
 .field-row > *{flex:1;}
 
 .empty{
@@ -900,25 +900,25 @@ html.modal-open{overflow:hidden;}
 .modal.modal-screen .modal-head{cursor:default;}
 .modal-head{
   display:flex;justify-content:space-between;align-items:center;
-  padding:18px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface);z-index:2;
+  padding:24px 30px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface);z-index:2;
   cursor:move;user-select:none;
 }
 .modal-head h3{margin:0;font-size:17px;}
-.modal-body{padding:22px;}
+.modal-body{padding:30px;}
 .modal-foot{
-  padding:16px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;
+  padding:20px 30px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:12px;
   position:sticky;bottom:0;background:var(--surface);
 }
 .close-x{background:none;border:none;font-size:18px;cursor:pointer;color:var(--muted);padding:4px 8px;}
 .close-x:hover{color:var(--ink);}
 
-.tabs-sub{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:18px;flex-wrap:wrap;}
+.tabs-sub{display:flex;gap:8px;border-bottom:1px solid var(--line);margin-bottom:26px;flex-wrap:wrap;}
 .tabs-sub button{
   background:none;border:none;padding:9px 14px;font-size:13px;font-weight:600;color:var(--muted);
   cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;
 }
 .tabs-sub button.active{color:var(--accent);border-bottom-color:var(--accent);}
-.tabs-sub button{border-radius:20px;border-bottom:none;margin:6px 2px;padding:7px 16px;}
+.tabs-sub button{border-radius:20px;border-bottom:none;margin:8px 4px;padding:9px 18px;}
 .tabs-sub button.active{background:#2977D9;color:#fff;}
 textarea{resize:none;overflow-y:hidden;}
 
@@ -979,10 +979,10 @@ textarea{resize:none;overflow-y:hidden;}
 .totals-row{display:flex;justify-content:space-between;padding:6px 0;font-size:13.5px;}
 .totals-row.total{font-weight:700;font-size:16px;border-top:1px solid var(--line);margin-top:6px;padding-top:10px;}
 
-.helper{font-size:12px;color:var(--muted);margin-top:4px;}
-.section-title{font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);margin:22px 0 10px 0;}
+.helper{font-size:12px;color:var(--muted);margin-top:6px;}
+.section-title{font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);margin:32px 0 14px 0;}
 .section-title:first-child{margin-top:0;}
-.divider{height:1px;background:var(--line);margin:18px 0;}
+.divider{height:1px;background:var(--line);margin:26px 0;}
 
 .timeline{display:flex;flex-direction:column;gap:10px;}
 .timeline-item{display:flex;gap:10px;font-size:13px;}
@@ -3474,10 +3474,10 @@ function openBrandForm(id){
 
       <div class="brand-form-panel" data-panel="departements" style="display:${brandFormTab==='departements'?'block':'none'};">
         <div class="helper" style="margin-bottom:10px;">Laissez tout décoché si vous représentez ce fournisseur partout.</div>
-        <div class="helper" style="margin-bottom:8px;">Cochez uniquement les départements où vous représentez effectivement ce fournisseur. Utilisé pour affiner le ciblage dans l'Emailing.</div>
-        <div style="max-height:160px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 10px;">
-          ${['03','18','28','36','37','41','45','86'].map(code=>`
-            <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+        <div class="helper" style="margin-bottom:14px;">Cochez uniquement les départements où vous représentez effectivement ce fournisseur (France métropolitaine et DOM-TOM). Utilisé pour affiner le ciblage dans l'Emailing — chaque agent peut avoir son propre secteur.</div>
+        <div style="max-height:420px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 16px;">
+          ${Object.keys(FR_DEPARTEMENTS).map(code=>`
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
               <input type="checkbox" class="f_brandDept" value="${code}" style="width:auto;" ${b&&(b.departementsRepresentes||[]).includes(code)?'checked':''}>
               ${escapeHtml(code)} — ${escapeHtml(FR_DEPARTEMENTS[code])}
             </label>
@@ -3688,6 +3688,7 @@ function saveBrand(id){
     francoRules: brandFrancoRulesDraft.filter(r=>r.francoPort>0 && (r.famille||r.sousFamille||(r.motsCles||'').trim())),
     validiteDevisMois: (()=>{ const v=document.getElementById('f_validiteDevisMois').value; return v===''?null:(parseInt(v,10)||0); })(),
     validiteMarcheAnneesSupp: (()=>{ const v=document.getElementById('f_validiteMarcheAnnees').value; return v===''?null:(parseInt(v,10)||0); })(),
+    remiseMaxi: (()=>{ const el=document.getElementById('f_remiseMaxi'); if(!el) return 0; const v=parseFloat(String(el.value).replace(',','.')); return isNaN(v)?0:Math.max(0,Math.min(100,v)); })(),
     remiseFamilleRules: brandRemiseRulesDraft.filter(r=>r.remise>0 && (r.famille||r.sousFamille)),
     contacts: brandDraftContacts.map(normalizeBrandContact).filter(p=>p.nom||p.prenom||p.fonction||p.portable||p.telephone||p.email||(p.commentaire||'').trim()),
     civilite: document.getElementById('f_civilite').value,
@@ -7083,37 +7084,6 @@ function updateTarifsTableOnly(){
   const wrap = document.getElementById('tarifsTableWrap');
   if(wrap) wrap.innerHTML = renderTarifsTableInner();
 }
-function startTarifRemiseMaxiEdit(td){
-  if(td.querySelector('input')) return;
-  const t = state.tarifs.find(x=>x.id===td.dataset.id);
-  if(!t) return;
-  const cur = t.remiseMaxi || 0;
-  td.style.cursor = 'auto';
-  td.innerHTML = `<input type="text" inputmode="decimal" autocomplete="off" value="${cur?String(cur).replace('.', ','):''}" placeholder="0" style="width:80px;text-align:right;padding:5px 8px;">`;
-  const input = td.querySelector('input');
-  let done = false;
-  const finish = (save, goNext)=>{
-    if(done) return; done = true;
-    let nextId = null;
-    if(goNext){ const nextTr = td.parentElement.nextElementSibling; const nextTd = nextTr && nextTr.querySelector(`td[data-field="remiseMaxi"]`); if(nextTd) nextId = nextTd.dataset.id; }
-    if(save){
-      const v = parseFloat(String(input.value).replace(/\s/g,'').replace(',', '.'));
-      const val = isNaN(v) ? 0 : Math.max(0, Math.min(100, Math.round(v*100)/100));
-      if(val !== (t.remiseMaxi||0)){ t.remiseMaxi = val; persist('tarifs'); }
-    }
-    updateTarifsTableOnly();
-    if(nextId){
-      const nextCell = document.querySelector(`#tarifsTableWrap td[data-id="${nextId}"][data-field="remiseMaxi"]`);
-      if(nextCell) startTarifRemiseMaxiEdit(nextCell);
-    }
-  };
-  input.addEventListener('keydown', e=>{
-    if(e.key==='Enter'){ e.preventDefault(); finish(true, true); }
-    else if(e.key==='Escape'){ e.preventDefault(); finish(false, false); }
-  });
-  input.addEventListener('blur', ()=>finish(true, false));
-  input.focus(); input.select();
-}
 function filteredTarifs(){
   let list = getSortedTarifs(); // déjà trié une seule fois (comparateur rapide, mis en cache)
   if(ui.tarifsBrandFilter!=='all') list = list.filter(t=>t.brandId===ui.tarifsBrandFilter);
@@ -7490,7 +7460,7 @@ function renderTarifsTableInner(){
     <div class="table-wrap"><table>
       <thead><tr>
         ${showBrandCol?'<th>Fournisseur</th>':''}
-        <th>Référence</th><th>Désignation</th><th>Prix Catalogue</th><th>Remise maxi</th>
+        <th>Référence</th><th>Désignation</th><th>Prix Catalogue</th>
         <th>Code famille article</th><th>Code sous-famille article</th><th>Complément info</th><th>Éco-part.</th><th></th>
       </tr></thead>
       <tbody>
@@ -7501,7 +7471,6 @@ function renderTarifsTableInner(){
             <td style="font-weight:700;font-family:'Space Grotesk';">${escapeHtml(t.reference)}</td>
             <td>${escapeHtml(t.designation)}</td>
             <td class="num" style="font-weight:600;${!t.prixCatalogue?'color:var(--danger, #b3392c);':''}">${t.prixCatalogue?fmtMoney(t.prixCatalogue):'⚠ 0,00 €'}</td>
-            <td class="num tarif-edit" data-id="${t.id}" data-field="remiseMaxi" title="Cliquer pour régler la remise maxi de cet article" onclick="startTarifRemiseMaxiEdit(this)" style="cursor:text;">${t.remiseMaxi?t.remiseMaxi+' %':'—'}</td>
             <td style="color:var(--ink-soft);">${escapeHtml(t.codeFamilleArticle||'—')}</td>
             <td style="color:var(--ink-soft);">${escapeHtml(t.codeSousFamilleArticle||'—')}</td>
             <td style="color:var(--brass);font-weight:600;">${t.complementInfo?escapeHtml(t.complementInfo):'—'}</td>
@@ -7654,10 +7623,10 @@ function renderBrandListesPrixNetsPanel(brandId){
     </div>
   </div>
   ${listes.length===0?emptyState('▥','Aucune liste pour ce fournisseur','Créez une première liste de prix nets pour commencer.'):`
-  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;align-items:center;">
+  <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:22px;align-items:center;">
     ${listes.map(l=>{
       const selected = l.id===ui.pnListeFilter;
-      return `<span class="chip" style="cursor:pointer;${selected?`background:#2977D9;color:#fff;`:`background:var(--surface-2);color:var(--ink-soft);`}" onclick="ui.pnListeFilter='${l.id}'; ui.pnSearch=''; refreshBrandListesPrixNetsPanel('${brandId}');">${escapeHtml(l.nom)}${listeValidityBadgeHtml(l)} <a href="#" onclick="event.stopPropagation(); event.preventDefault(); openEditPrixNetListeModal('${l.id}');" title="Modifier cette liste" style="opacity:.8;">✎</a></span>`;
+      return `<span class="chip" style="cursor:pointer;font-size:15px;font-weight:700;padding:11px 18px;border-radius:24px;gap:10px;${selected?`background:#2977D9;color:#fff;`:`background:var(--surface-2);color:var(--ink-soft);`}" onclick="ui.pnListeFilter='${l.id}'; ui.pnSearch=''; refreshBrandListesPrixNetsPanel('${brandId}');">${escapeHtml(l.nom)}${listeValidityBadgeHtml(l)} <a href="#" onclick="event.stopPropagation(); event.preventDefault(); openEditPrixNetListeModal('${l.id}');" title="Modifier cette liste" style="opacity:.8;font-size:15px;">✎</a></span>`;
     }).join('')}
     <button class="btn btn-sm btn-ghost" onclick="createPrixNetListe('${brandId}')">+ Nouvelle liste</button>
   </div>
@@ -7685,6 +7654,7 @@ function refreshBrandListesPrixNetsPanel(brandId){
 }
 function renderBrandTarifsPanel(brandId){
   const open = !!ui.brandTarifsTableOpen;
+  const b = state.brands.find(x=>x.id===brandId);
   return `
   <div style="margin-bottom:18px;">
     <button type="button" class="btn" onclick="toggleBrandTarifsTable('${brandId}')">${open?'▤ Masquer le tarif':'▤ Afficher le tarif'}</button>
@@ -7710,8 +7680,12 @@ function renderBrandTarifsPanel(brandId){
     </div>
     <div class="card" id="tarifsTableWrap">${renderTarifsTableInner()}</div>
   </div>
-  <div class="section-title" style="margin-top:22px;">Remise maxi par article</div>
-  <div class="helper" style="margin-bottom:10px;">La remise maxi se règle individuellement pour chaque article — cliquez sur « ${open?'Masquer':'Afficher'} le tarif » ci-dessus pour la consulter ou la modifier (colonne « Remise maxi » du tableau).</div>
+  <div class="section-title" style="margin-top:22px;">Remise maxi</div>
+  <div class="helper" style="margin-bottom:10px;">Cette remise maxi s'appliquera à tous les articles du tarif de ce fournisseur.</div>
+  <div class="field" style="max-width:220px;">
+    <label>Remise maxi (%)</label>
+    <input type="text" inputmode="decimal" id="f_remiseMaxi" value="${b.remiseMaxi?String(b.remiseMaxi).replace('.',','):''}" placeholder="0">
+  </div>
   <div class="section-title" style="margin-top:14px;">Remises par famille / sous-famille <span class="helper" style="display:inline;">(facultatif)</span></div>
   <div class="helper" style="margin-bottom:8px;">Remise affectée à tous les articles de la famille ou sous-famille indiquée.</div>
   <div id="brandRemiseRulesBox">${renderBrandRemiseRules()}</div>
@@ -7974,19 +7948,16 @@ function renderListesPrixNetsTableInner(){
       <thead><tr>
         ${showBrandCol?'<th>Fournisseur</th>':''}
         <th>Référence</th><th>Désignation</th><th>Prix Net</th>
-        <th>Achat distrib.</th><th>Marge nette</th><th></th>
+        <th></th>
       </tr></thead>
       <tbody>
         ${capped.map(t=>{
-          const m = margeNetInfo(t);
           return `
           <tr>
             ${showBrandCol?`<td><span class="chip" style="background:${brandBg(t.brandId)};color:${brandText(t.brandId)}"><span class="sq"></span>${escapeHtml(brandName(t.brandId))}</span></td>`:''}
             <td style="font-weight:700;font-family:'Space Grotesk';">${escapeHtml(t.reference)}</td>
             <td>${escapeHtml(t.designation)}</td>
             <td class="num pn-edit" data-id="${t.id}" data-field="prixNet" title="Cliquer pour modifier le prix" onclick="startPnPriceEdit(this)" style="cursor:text;font-weight:600;${!t.prixNet?'color:var(--danger, #b3392c);':''}">${t.prixNet?fmtMoney(t.prixNet):'⚠ 0,00 €'}</td>
-            <td class="num pn-edit" data-id="${t.id}" data-field="prixAchatDistributeur" title="Cliquer pour modifier le prix" onclick="startPnPriceEdit(this)" style="cursor:text;color:var(--ink-soft);">${t.prixAchatDistributeur?fmtMoney(t.prixAchatDistributeur):'—'}</td>
-            <td class="num" style="color:${m.has?'var(--success)':'var(--muted)'};">${m.has?`${fmtMoney(m.amount)} <span class="helper" style="display:inline;">(${m.pct.toFixed(1)}%)</span>`:'—'}</td>
             <td class="table-actions">
               <button class="btn btn-sm btn-ghost" onclick="openPrixNetForm('${t.id}')">Modifier</button>
               <button class="btn btn-sm btn-ghost btn-danger" onclick="deletePrixNet('${t.id}')">Suppr.</button>
