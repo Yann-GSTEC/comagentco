@@ -3293,6 +3293,8 @@ function renderMarques(){
   </div>`}
   `;
 }
+let devisFormTab = 'entete';
+function switchDevisFormTab(tab){ devisFormTab = tab; refreshDevisModal(); }
 let brandFormTab = 'identification';
 function switchBrandFormTab(tab){
   brandFormTab = tab;
@@ -9686,25 +9688,32 @@ function changeDevisEtatAffaire(id, etat){
   }
 }
 function renderSuiviNotesList(notes, removeFn, extraArg){
-  if(!notes.length) return '<div class="helper">Aucun commentaire pour l\'instant.</div>';
+  if(!notes.length) return '<div class="helper">Aucun suivi pour l\'instant.</div>';
   return notes.slice().sort((a,b)=>(b.ts||'').localeCompare(a.ts||'')).map(n=>`
     <div style="display:flex;gap:10px;align-items:flex-start;padding:8px 10px;margin-bottom:6px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);">
       <div style="flex:1;min-width:0;">
-        <div class="helper" style="margin-bottom:2px;">${fmtDateTime(n.ts)}${n.by?' — '+escapeHtml(n.by):''}</div>
-        <div style="white-space:pre-wrap;word-break:break-word;">${escapeHtml(n.text)}</div>
+        <div class="helper" style="margin-bottom:2px;">${n.date?fmtDate(n.date):fmtDateTime(n.ts)}${n.by?' — '+escapeHtml(n.by):''}</div>
+        <div style="white-space:pre-wrap;word-break:break-word;">${escapeHtml(n.resume!==undefined?n.resume:n.text)}</div>
+        ${n.actionProchaine?`<div style="margin-top:4px;font-size:12.5px;color:var(--ink-soft);"><strong>Prochaine action :</strong> ${escapeHtml(n.actionProchaine)}</div>`:''}
       </div>
-      <button type="button" class="btn btn-sm btn-ghost btn-danger" onclick="${removeFn}('${extraArg?extraArg+"','":""}${n.id}')" title="Supprimer ce commentaire">✕</button>
+      <button type="button" class="btn btn-sm btn-ghost btn-danger" onclick="${removeFn}('${extraArg?extraArg+"','":""}${n.id}')" title="Supprimer ce suivi">✕</button>
     </div>`).join('');
 }
 function addDraftSuiviNote(){
-  const ta = document.getElementById('d_suiviNew');
-  const text = ta ? ta.value.trim() : '';
-  if(!text){ showToast('Saisissez un commentaire.'); return; }
+  const dateEl = document.getElementById('d_suiviDate');
+  const resumeEl = document.getElementById('d_suiviResume');
+  const actionEl = document.getElementById('d_suiviAction');
+  const date = dateEl ? dateEl.value : todayStr();
+  const resume = resumeEl ? resumeEl.value.trim() : '';
+  const actionProchaine = actionEl ? actionEl.value.trim() : '';
+  if(!resume){ showToast('Saisissez un résumé.'); return; }
+  const text = resume + (actionProchaine ? '\nProchaine action : '+actionProchaine : '');
   draft.suiviNotes = draft.suiviNotes || [];
-  draft.suiviNotes.push({ id:uid(), ts:new Date().toISOString(), text, ...byField() });
-  ta.value = '';
+  draft.suiviNotes.push({ id:uid(), ts:new Date().toISOString(), date, resume, actionProchaine, text, ...byField() });
+  if(resumeEl) resumeEl.value = '';
+  if(actionEl) actionEl.value = '';
   document.getElementById('d_suiviList').innerHTML = renderSuiviNotesList(draft.suiviNotes, 'removeDraftSuiviNote');
-  showToast('Commentaire ajouté — pensez à Enregistrer.');
+  showToast('Suivi ajouté — pensez à Enregistrer.');
 }
 function removeDraftSuiviNote(noteId){
   draft.suiviNotes = (draft.suiviNotes||[]).filter(n=>n.id!==noteId);
@@ -10635,6 +10644,7 @@ function pdfLinePricing(vals, tarifFallback){
   }
   return out;
 }
+devisFormTab = 'entete';
 function openImportedDevisReview(parsed, filename){
   draft = {
     id: uid(),
@@ -10873,6 +10883,7 @@ function deleteDevisTemplate(id){
   render();
   showToast('Modèle déplacé dans la Corbeille.');
 }
+devisFormTab = 'entete';
 function duplicateTemplateToDevis(id){
   const tpl = state.devisTemplates.find(x=>x.id===id);
   if(!tpl) return;
@@ -10932,6 +10943,7 @@ function renderDevisTemplates(){
   `}
   `;
 }
+devisFormTab = 'entete';
 function openDevisForm(id, presetClientId){
   modalNavLabel('openDevisForm', arguments);
   if(state.clients.length===0){ showToast('Ajoutez d\'abord un client.'); return; }
@@ -11147,7 +11159,13 @@ function devisFormHtml(){
         <button class="close-x" onclick="closeDevisFormWithCheck()">✕</button>
       </div>
     </div>
+    <div class="tabs-sub" style="padding:0 22px;margin:0;">
+      <button type="button" class="devis-form-tab ${devisFormTab==='entete'?'active':''}" data-tab="entete" onclick="switchDevisFormTab('entete')">Entête</button>
+      <button type="button" class="devis-form-tab ${devisFormTab==='articles'?'active':''}" data-tab="articles" onclick="switchDevisFormTab('articles')">Articles</button>
+      <button type="button" class="devis-form-tab ${devisFormTab==='suivi'?'active':''}" data-tab="suivi" onclick="switchDevisFormTab('suivi')">Suivi${(draft.suiviNotes||[]).length?' ('+draft.suiviNotes.length+')':''}</button>
+    </div>
     <div class="modal-body">
+      <div class="devis-form-panel" data-panel="entete" style="display:${devisFormTab==='entete'?'block':'none'};">
       <div class="field-row">
         <div class="field" style="max-width:140px;"><label>Type de pièce</label>
           <select id="d_type" onchange="draft.type=this.value; if(draft.isNew && !draft.numberEditedManually){draft.number=previewNextDevisNumber(draft.type);} if(draft.validUntilAuto!==false){draft.validUntil=defaultValidUntil(draft.type, draft.date);} refreshDevisModal();">
@@ -11196,6 +11214,7 @@ function devisFormHtml(){
         </div>
         <div class="field"><label>Objet</label><input type="text" id="d_objet" value="${escapeHtml(draft.objet||'')}" placeholder="Ex. Sono salle de sport UFC" onchange="draft.objet=this.value;"></div>
         <div class="field"><label>Référence</label><input type="text" id="d_reference" value="${escapeHtml(draft.reference||'')}" placeholder="Référence libre / bon de commande client" onchange="draft.reference=this.value;"></div>
+        <div class="field"><label>Bureau d'étude <span class="helper" style="display:inline;">(facultatif)</span></label><input type="text" id="d_bureauEtude" value="${escapeHtml(draft.bureauEtude||'')}" placeholder="Nom du bureau d'étude" onchange="draft.bureauEtude=this.value;"></div>
         <div class="field"><label>À l'attention de <span class="helper" style="display:inline;">(contact chez le client, affiché sur le PDF)</span></label>
           <div class="autocomplete">
             <input type="text" id="d_attentionA" value="${escapeHtml(draft.attentionA||'')}" placeholder="${draft.clientId?'Rechercher un contact du client…':'Sélectionnez d\'abord un client'}" oninput="draft.attentionA=this.value; devisSearchAttention(this.value);" onfocus="devisSearchAttention('')" onblur="setTimeout(()=>{const b=document.getElementById('d_attentionResults'); if(b) b.innerHTML='';},180)" autocomplete="off">
@@ -11210,7 +11229,9 @@ function devisFormHtml(){
           </select>
         </div>
       </div>
+      </div>
 
+      <div class="devis-form-panel" data-panel="articles" style="display:${devisFormTab==='articles'?'block':'none'};">
       ${devisLinesEditorHtml()}
 
       ${draft.type!=='Marché'?`
@@ -11220,14 +11241,6 @@ function devisFormHtml(){
       `:''}
 
       <div class="field" style="margin-top:16px;"><label>Notes / conditions</label><textarea id="d_notes" rows="2" onchange="draft.notes=this.value;">${escapeHtml(draft.notes||'')}</textarea></div>
-      <div class="field" style="margin-top:16px;">
-        <label>💬 Suivi / commentaires <span class="helper" style="display:inline;">— internes, jamais imprimés sur le PDF (ex. motif d'un devis perdu)</span></label>
-        <div id="d_suiviList">${renderSuiviNotesList(draft.suiviNotes||[], 'removeDraftSuiviNote')}</div>
-        <div style="display:flex;gap:8px;margin-top:8px;align-items:flex-start;">
-          <textarea id="d_suiviNew" rows="2" placeholder="Ajouter un commentaire…" style="flex:1;"></textarea>
-          <button type="button" class="btn btn-sm" onclick="addDraftSuiviNote()">Ajouter</button>
-        </div>
-      </div>
       <div class="field" style="margin-top:16px;">
         <label>Pièce jointe (PDF) <span class="helper" style="display:inline;">— ex. CCTP, plan… consultable ici, non incluse automatiquement à l'envoi par email</span></label>
         ${draft.attachmentPdfName?`
@@ -11252,6 +11265,22 @@ function devisFormHtml(){
             <input type="checkbox" style="width:auto;" ${draft.pdfColumns[c.key]?'checked':''} onchange="draft.pdfColumns['${c.key}']=this.checked;">${c.label}
           </label>
         `).join('')}
+      </div>
+      </div>
+
+      <div class="devis-form-panel" data-panel="suivi" style="display:${devisFormTab==='suivi'?'block':'none'};">
+      <div class="field" style="margin-top:0;">
+        <label>💬 Suivi <span class="helper" style="display:inline;">— interne, jamais imprimé sur le PDF (ex. motif d'un devis perdu)</span></label>
+        <div id="d_suiviList">${renderSuiviNotesList(draft.suiviNotes||[], 'removeDraftSuiviNote')}</div>
+        <div style="border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:10px;background:var(--surface-2);">
+          <div class="field-row">
+            <div class="field" style="max-width:170px;"><label>Date</label><input type="date" id="d_suiviDate" value="${todayStr()}"></div>
+            <div class="field"><label>Résumé</label><input type="text" id="d_suiviResume" placeholder="Ex. Client relancé par téléphone, en attente de retour du BE"></div>
+          </div>
+          <div class="field"><label>Prochaine action</label><input type="text" id="d_suiviAction" placeholder="Ex. Relancer le 15/01 si pas de retour"></div>
+          <button type="button" class="btn btn-sm" style="margin-top:4px;" onclick="addDraftSuiviNote()">Ajouter</button>
+        </div>
+      </div>
       </div>
     </div>
     <div class="modal-foot">
@@ -12310,9 +12339,9 @@ function parseDevisVersion(number){
   const n = number||'';
   let m = /^(.*)\/(\d+)$/.exec(n);                 // ancien format : YG-10223/002 (documents distincts)
   if(m) return {base:m[1], version:parseInt(m[2],10)};
-  m = /^(.+-\d+)-(\d{3})$/.exec(n);                // YG-10223-002
+  m = /^(.+-\d+)-(\d+)$/.exec(n);                  // YG-10223-2 (ou ancien format YG-10223-002)
   if(m) return {base:m[1], version:parseInt(m[2],10)};
-  m = /^(\d{5,})-(\d{3})$/.exec(n);                // 202611010-002 (numéro purement numérique)
+  m = /^(\d{5,})-(\d+)$/.exec(n);                  // 202611010-2 (numéro purement numérique)
   if(m) return {base:m[1], version:parseInt(m[2],10)};
   return {base:n, version:1};
 }
@@ -12325,7 +12354,7 @@ function devisVersionBase(d){
 function devisVersionIndex(numberStr, base){
   // Rang de version porté par un numéro, par rapport à son numéro de base : base -> 1, base-002 -> 2…
   if(numberStr===base) return 1;
-  if(numberStr && numberStr.startsWith(base+'-')){ const rest = numberStr.slice(base.length+1); if(/^\d{3}$/.test(rest)) return parseInt(rest,10); }
+  if(numberStr && numberStr.startsWith(base+'-')){ const rest = numberStr.slice(base.length+1); if(/^\d+$/.test(rest)) return parseInt(rest,10); }
   const p = parseDevisVersion(numberStr);
   return p.base===base ? p.version : 0;
 }
@@ -12340,7 +12369,7 @@ function nextDevisVersionNumber(arg){
     maxVersion = Math.max(maxVersion, devisVersionIndex(d.number, base));
     (d.versions||[]).forEach(v=>{ maxVersion = Math.max(maxVersion, devisVersionIndex(v.number, base)); });
   });
-  return `${base}-${String(Math.max(1,maxVersion)+1).padStart(3,'0')}`;
+  return `${base}-${Math.max(1,maxVersion)+1}`;
 }
 function repairMangledVersionNumbers(){
   // Répare les numéros « à suffixe double » produits par une ancienne analyse (ex. 202611010-002-002 -> 202611010-003)
@@ -12355,9 +12384,9 @@ function repairMangledVersionNumbers(){
     let maxV = 1;
     d.versions.forEach(v=>{ if(!mangled.test(v.number)) maxV = Math.max(maxV, devisVersionIndex(v.number, base)); });
     d.versions.forEach(v=>{
-      if(mangled.test(v.number)){ maxV++; const nn = base+'-'+String(maxV).padStart(3,'0'); oldNumbers[v.number] = nn; v.number = nn; if(v.snapshot) v.snapshot.number = nn; }
+      if(mangled.test(v.number)){ maxV++; const nn = base+'-'+maxV; oldNumbers[v.number] = nn; v.number = nn; if(v.snapshot) v.snapshot.number = nn; }
     });
-    if(mangled.test(d.number)){ maxV++; const nn = base+'-'+String(maxV).padStart(3,'0'); oldNumbers[d.number] = nn; d.number = nn; }
+    if(mangled.test(d.number)){ maxV++; const nn = base+'-'+maxV; oldNumbers[d.number] = nn; d.number = nn; }
     (d.history||[]).forEach(h=>{ if(oldNumbers[h.detail]) h.detail = oldNumbers[h.detail]; if(oldNumbers[h.from]) h.from = oldNumbers[h.from]; });
     d.versionBase = base;
     fixed++;
