@@ -1005,8 +1005,13 @@ textarea{resize:none;overflow-y:hidden;}
   background:#fff;
 }
 .signature-editor:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent);}
+/* Isole entièrement le contenu collé des styles de l'application (tableaux, cellules, polices,
+   couleurs…) pour qu'une signature Outlook s'affiche ici — et dans l'email envoyé — avec son
+   rendu d'origine, fidèle au navigateur, et non habillée par le design de ComAgentCo. */
+.signature-editor{font-family:Calibri,Candara,Segoe,'Segoe UI',Optima,Arial,sans-serif;font-size:11pt;color:#000;line-height:normal;}
+.signature-editor *{all:revert;}
 .signature-editor img{max-width:100%;height:auto;}
-.signature-editor:empty::before{content:'Collez votre signature Outlook ici (Ctrl+V)…';color:var(--muted);}
+.signature-editor:empty::before{all:revert;content:'Collez votre signature Outlook ici (Ctrl+V)…';color:var(--muted);font-family:'Inter',system-ui,-apple-system,sans-serif;font-size:13.5px;}
 
 
 .chart-wrap{position:relative;height:260px;}
