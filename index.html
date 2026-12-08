@@ -1002,10 +1002,8 @@ textarea{resize:none;overflow-y:hidden;}
 .signature-editor{
   min-height:140px;max-height:320px;overflow-y:auto;
   border:1px solid var(--line);border-radius:8px;padding:12px;
-  background:#fff;color:var(--ink);
-  line-height:1.2;
+  background:#fff;
 }
-.signature-editor p, .signature-editor div{margin:0;}
 .signature-editor:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent);}
 .signature-editor img{max-width:100%;height:auto;}
 .signature-editor:empty::before{content:'Collez votre signature Outlook ici (Ctrl+V)…';color:var(--muted);}
@@ -3508,12 +3506,12 @@ function openBrandForm(id){
         <div class="field">
           <label>Signature pour les emails de devis de ce fournisseur <span class="helper" style="display:inline;">(collez directement votre signature Outlook — Ctrl+V — images comprises)</span></label>
           <div id="f_emailSignatureRich" contenteditable="true" class="signature-editor"
-            onpaste="setTimeout(()=>{cleanupSignaturePaste(document.getElementById('f_emailSignatureRich')); persistifySignatureImages(document.getElementById('f_emailSignatureRich'));},60)"
+            onpaste="setTimeout(()=>{persistifySignatureImages(document.getElementById('f_emailSignatureRich'));},60)"
           >${b&&b.emailSignatureHtml ? b.emailSignatureHtml : (b&&b.emailSignature ? escapeHtml(b.emailSignature).replace(/\n/g,'<br>') : '')}</div>
           <div style="display:flex;gap:8px;margin-top:8px;">
             <button type="button" class="btn btn-sm btn-ghost" onclick="document.getElementById('f_emailSignatureRich').innerHTML=''; document.getElementById('f_emailSignatureRich').focus();">Vider la signature</button>
           </div>
-          <div class="helper" style="margin-top:8px;">Ouvrez votre signature dans Outlook, sélectionnez-la (Ctrl+A) puis copiez-la (Ctrl+C), et collez-la ici (Ctrl+V) — le texte et les images sont conservés tels quels et s'afficheront de la même façon dans l'email envoyé (uniquement en mode Outlook connecté ; en mode gratuit sans connexion, l'email part en texte simple et les images ne peuvent pas s'afficher).</div>
+          <div class="helper" style="margin-top:8px;">Ouvrez votre signature dans Outlook, sélectionnez-la (Ctrl+A) puis copiez-la (Ctrl+C), et collez-la ici (Ctrl+V) — le texte et les images sont conservés tels quels et s'afficheront de la même façon dans l'email envoyé (y compris en mode gratuit sans Outlook, via le fichier .eml téléchargé).</div>
         </div>
       </div>
 
@@ -9253,12 +9251,10 @@ function refreshSendDevisMailBody(devisId){
   const d = state.devis.find(x=>x.id===devisId) || (draft&&draft.id===devisId?draft:null);
   const box = document.getElementById('sendmail_body');
   if(!d || !box) return;
-  const involvedBrandIds = [...new Set((d.lines||[]).map(l=>l.brandId))].filter(Boolean);
-  const soleBrand = involvedBrandIds.length===1 ? state.brands.find(b=>b.id===involvedBrandIds[0]) : null;
-  const hasCustomSignature = soleBrand && (soleBrand.emailSignatureHtml||'').trim();
-  const signaturePlain = hasCustomSignature ? (soleBrand.emailSignature||'').trim() : '';
   const useTu = ui.sendDevisMailTu||false;
-  box.value = hasCustomSignature ? `${buildDevisEmailBody(d, useTu)}\n\n${signaturePlain}` : buildDevisEmailBody(d, useTu);
+  // La signature est ajoutée automatiquement à l'envoi (voir confirmSendDevisMail / …Eml / …FallbackSimple) —
+  // ne jamais la réintégrer ici, sous peine de la dupliquer.
+  box.value = buildDevisEmailBody(d, useTu);
 }
 function saveEmailTemplate(){
   const val = document.getElementById('s_emailTemplate').value;
@@ -13783,7 +13779,10 @@ function openSendDevisModal(id){
   const signaturePlain = hasCustomSignature ? (soleBrand.emailSignature||'').trim() : '';
   const signatureHtmlForPreview = hasCustomSignature ? soleBrand.emailSignatureHtml : '';
   const useTu = ui.sendDevisMailTu||false;
-  const defaultBody = hasCustomSignature ? `${buildDevisEmailBody(d, useTu)}\n\n${signaturePlain}` : buildDevisEmailBody(d, useTu);
+  // La signature n'est jamais intégrée ici dans le message modifiable : elle est ajoutée automatiquement
+  // par chaque mode d'envoi au moment de l'envoi (voir confirmSendDevisMail / …Eml / …FallbackSimple) —
+  // l'inclure aussi ici créerait une signature en double.
+  const defaultBody = buildDevisEmailBody(d, useTu);
   const defaultCc = involvedBrandIds.map(bid=>{ const b=state.brands.find(x=>x.id===bid); return b?(b.emailCopieDevis||'').trim():''; }).filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(', ');
   const connected = !!state.settings.outlookAccountName;
   openModal(`
@@ -13793,9 +13792,8 @@ function openSendDevisModal(id){
         <div class="helper" style="margin-bottom:12px;">Envoyé depuis <strong>${escapeHtml(state.settings.outlookAccountName)}</strong> — le PDF du devis est joint automatiquement, sans autre action de votre part.</div>
       `:`
         <div class="helper" style="margin-bottom:12px;">
-          Mode gratuit sans configuration : en cliquant ci-dessous, le <strong>PDF du devis se télécharge automatiquement</strong> et un <strong>brouillon s'ouvre dans votre messagerie</strong> (Outlook si c'est votre application par défaut) avec le destinataire, l'objet et le message déjà remplis. Il ne vous restera qu'à glisser le fichier PDF téléchargé dans ce brouillon avant d'envoyer — c'est la seule étape qu'un navigateur ne peut pas faire à votre place pour des raisons de sécurité.
-          ${hasCustomSignature?`<br><br>⚠ <strong>Limite technique de ce mode gratuit :</strong> le brouillon est créé en texte simple (protocole "mailto", standard de tous les navigateurs) — les <strong>images ne peuvent jamais s'y afficher</strong>, et Outlook peut réinterpréter les sauts de ligne avec son propre espacement par défaut, différent de l'aperçu ci-dessous. Ce n'est pas réparable dans ce mode : seul le mode Outlook connecté envoie la signature à l'identique, images comprises.`:''}
-          <br><br>Pour un envoi entièrement automatique (pièce jointe incluse, sans rien glisser<strong>${hasCustomSignature?', signature identique avec ses images':''}</strong>), vous pouvez connecter Outlook gratuitement depuis <a href="#" onclick="closeModal(); setTab('parametres'); return false;">Paramètres</a> — cela reste optionnel.
+          Mode gratuit sans configuration : en cliquant ci-dessous, un <strong>email complet se télécharge</strong> (fichier .eml) avec le destinataire, l'objet, le message${hasCustomSignature?' et la signature du fournisseur (images comprises)':''}, <strong>ainsi que le PDF du devis, le fichier Excel et les éventuelles pièces jointes du fournisseur déjà attachés</strong> — rien à glisser soi-même. Ouvrez simplement le fichier téléchargé : il s'ouvre directement dans votre messagerie habituelle (Outlook, Mail, Thunderbird…) comme un brouillon prêt à vérifier puis à envoyer.
+          <br><br>Pour un envoi encore plus direct, sans passer par un fichier à ouvrir, vous pouvez aussi connecter Outlook gratuitement depuis <a href="#" onclick="closeModal(); setTab('parametres'); return false;">Paramètres</a> — cela reste optionnel.
         </div>
       `}
       <div class="field"><label>Destinataire(s) *</label><input type="text" data-email="1" id="sendmail_to" value="${escapeHtml(clientEmail)}" placeholder="email1@exemple.fr, email2@exemple.fr"></div>
@@ -13813,7 +13811,7 @@ function openSendDevisModal(id){
       <div class="field"><label>Message</label><textarea id="sendmail_body" rows="6">${escapeHtml(defaultBody)}</textarea></div>
       ${hasCustomSignature?`
       <div class="field">
-        <label>Signature — ${escapeHtml(soleBrand.name)} <span class="helper" style="display:inline;">${connected?'(jointe automatiquement, images comprises)':'(le texte sera ajouté ; les images ne peuvent pas s\'afficher en mode gratuit sans Outlook)'}</span></label>
+        <label>Signature — ${escapeHtml(soleBrand.name)} <span class="helper" style="display:inline;">(jointe automatiquement, images comprises)</span></label>
         <div class="signature-editor" style="background:var(--surface-2);">${signatureHtmlForPreview}</div>
         <div class="helper" style="margin-top:6px;">Modifiable dans la fiche fournisseur <strong>${escapeHtml(soleBrand.name)}</strong>, onglet "Signature de mail".</div>
       </div>
@@ -13825,7 +13823,8 @@ function openSendDevisModal(id){
       <button class="btn" onclick="closeModal()">Annuler</button>
       ${connected?
         `<button class="btn btn-primary" id="sendmail_btn" onclick="confirmSendDevisMail('${d.id}', ${soleBrand?`'${soleBrand.id}'`:'null'})">Envoyer</button>`:
-        `<button class="btn btn-primary" id="sendmail_btn" onclick="confirmSendDevisMailFallback('${d.id}', ${escapeHtml(JSON.stringify(signaturePlain))})">Télécharger le PDF + ouvrir le brouillon</button>`
+        `<button class="btn btn-ghost btn-sm" id="sendmail_simple_btn" onclick="confirmSendDevisMailFallbackSimple('${d.id}', ${escapeHtml(JSON.stringify(signaturePlain))})" title="Ouvre un brouillon en texte simple dans votre messagerie, sans pièce jointe (à glisser soi-même) — utile si le fichier .eml ne s'ouvre pas correctement sur votre poste">Brouillon simple sans pièce jointe</button>
+         <button class="btn btn-primary" id="sendmail_btn" onclick="confirmSendDevisMailEml('${d.id}', ${soleBrand?`'${soleBrand.id}'`:'null'})">⬇ Télécharger l'email (pièces jointes incluses)</button>`
       }
     </div>
   `);
@@ -13877,12 +13876,12 @@ async function confirmSendDevisMail(id, soleBrandId){
     showToast(friendlyGraphSendError(e), 8000);
   }
 }
-async function confirmSendDevisMailFallback(id, signaturePlain){
+async function confirmSendDevisMailFallbackSimple(id, signaturePlain){
   const toRaw = document.getElementById('sendmail_to').value.trim();
   const ccRaw = (document.getElementById('sendmail_cc')||{}).value||'';
   const subject = document.getElementById('sendmail_subject').value.trim();
   const body = document.getElementById('sendmail_body').value + (signaturePlain ? '\n\n'+signaturePlain : '');
-  const btn = document.getElementById('sendmail_btn');
+  const btn = document.getElementById('sendmail_simple_btn');
   if(btn){ btn.disabled = true; btn.textContent = 'Préparation…'; }
   try{
     const d = state.devis.find(x=>x.id===id) || (draft && draft.id===id ? draft : null);
@@ -13899,7 +13898,97 @@ async function confirmSendDevisMailFallback(id, signaturePlain){
     showToast(`PDF et Excel téléchargés${fichierMsg}, statut passé à "Envoyé" — glissez les fichiers téléchargés dans le brouillon qui vient de s'ouvrir.`, 6500);
   }catch(e){
     console.error(e);
-    if(btn){ btn.disabled = false; btn.textContent = 'Télécharger le PDF + ouvrir le brouillon'; }
+    if(btn){ btn.disabled = false; btn.textContent = 'Brouillon simple sans pièce jointe'; }
+    showToast("Échec de la préparation de l'email : "+(e.message||String(e)));
+  }
+}
+function downloadBlob(blob, filename){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 15000);
+}
+/* Encodage RFC2047 (sujet, noms de fichiers) — nécessaire dès qu'il y a des caractères non-ASCII (accents…) */
+function mimeEncodeWord(str){
+  str = String(str||'');
+  if(/^[\x00-\x7F]*$/.test(str)) return str;
+  return '=?UTF-8?B?' + btoa(unescape(encodeURIComponent(str))) + '?=';
+}
+function base64Wrap(b64){
+  return (String(b64||'').match(/.{1,76}/g)||['']).join('\r\n');
+}
+function buildEmlPart(boundary, name, contentType, base64, opts){
+  opts = opts || {};
+  const cidHeader = opts.cid ? `Content-ID: <${opts.cid}>\r\n` : '';
+  const disposition = opts.inline ? 'inline' : 'attachment';
+  const safeName = mimeEncodeWord(name);
+  return `--${boundary}\r\nContent-Type: ${contentType}; name="${safeName}"\r\nContent-Transfer-Encoding: base64\r\n${cidHeader}Content-Disposition: ${disposition}; filename="${safeName}"\r\n\r\n${base64Wrap(base64)}\r\n`;
+}
+/* Construit un email complet au format .eml (RFC822) : destinataires, objet, corps HTML (avec la
+   signature et ses images intégrées — converties en pièces jointes "inline" via Content-ID, ce
+   qu'un simple lien mailto ne permet pas) et toutes les pièces jointes (PDF du devis, Excel,
+   documents du/des fournisseur(s)) — le tout dans un seul fichier à double-cliquer pour obtenir
+   un brouillon complet dans la messagerie par défaut (Outlook, Mail, Thunderbird…). */
+function buildDevisEmlBlob({ toEmails, ccEmails, subject, htmlBody, attachments }){
+  const boundary = 'B_' + uid().replace(/-/g,'') + '_' + Date.now();
+  let imgIdx = 0;
+  const inlineImgs = [];
+  const htmlWithCids = String(htmlBody||'').replace(/(<img[^>]*\ssrc=["'])data:([a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)(["'][^>]*>)/gi, (m, pre, mime, b64, post)=>{
+    imgIdx++;
+    const cid = `img${imgIdx}_${Date.now()}@comagentco`;
+    const ext = (mime.split('/')[1]||'png').replace(/[^a-z0-9]/gi,'') || 'png';
+    inlineImgs.push({ name:`image${imgIdx}.${ext}`, contentType:mime, base64:b64.replace(/\s+/g,''), inline:true, cid });
+    return `${pre}cid:${cid}${post}`;
+  });
+  const allParts = [...(attachments||[]), ...inlineImgs];
+  let msg = '';
+  msg += `MIME-Version: 1.0\r\n`;
+  msg += `To: ${(toEmails||[]).join(', ')}\r\n`;
+  if(ccEmails && ccEmails.length) msg += `Cc: ${ccEmails.join(', ')}\r\n`;
+  msg += `Subject: ${mimeEncodeWord(subject)}\r\n`;
+  msg += `X-Unsent: 1\r\n`; // indique à Outlook d'ouvrir ce fichier comme un brouillon modifiable plutôt qu'un message reçu
+  msg += `Content-Type: multipart/mixed; boundary="${boundary}"\r\n\r\n`;
+  msg += `--${boundary}\r\nContent-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${base64Wrap(btoa(unescape(encodeURIComponent(htmlWithCids))))}\r\n`;
+  allParts.forEach(p=>{ msg += buildEmlPart(boundary, p.name, p.contentType, p.base64, {inline:p.inline, cid:p.cid}); });
+  msg += `--${boundary}--`;
+  return new Blob([msg], {type:'message/rfc822'});
+}
+async function confirmSendDevisMailEml(id, soleBrandId){
+  const toRaw = document.getElementById('sendmail_to').value.trim();
+  if(!toRaw){ showToast('Renseignez au moins un destinataire.'); return; }
+  const toEmails = toRaw.split(/[,;]/).map(e=>e.trim()).filter(Boolean);
+  const ccRaw = (document.getElementById('sendmail_cc')||{}).value||'';
+  const ccEmails = ccRaw.split(/[,;]/).map(e=>e.trim()).filter(Boolean);
+  const subject = document.getElementById('sendmail_subject').value.trim();
+  const plainBody = document.getElementById('sendmail_body').value;
+  const soleBrand = soleBrandId ? state.brands.find(b=>b.id===soleBrandId) : null;
+  const hasCustomSignature = soleBrand && (soleBrand.emailSignatureHtml||'').trim();
+  const htmlBody = escapeHtmlBody(plainBody) + (hasCustomSignature ? '<br><br>'+soleBrand.emailSignatureHtml : '');
+  const btn = document.getElementById('sendmail_btn');
+  if(btn){ btn.disabled = true; btn.textContent = 'Préparation…'; }
+  try{
+    const d = state.devis.find(x=>x.id===id) || (draft && draft.id===id ? draft : null);
+    const pdf = await exportDevisPdf(id, 'base64');
+    if(!pdf) throw new Error('Impossible de générer le PDF du devis.');
+    const xlsxFilename = `${(d&&d.number)||'devis'}.xlsx`;
+    const xlsxBase64 = devisExcelBase64(d);
+    const attBrands = brandAttachmentsForDevis(d);
+    const attachments = [
+      { name: pdf.filename, contentType:'application/pdf', base64: pdf.base64 },
+      { name: xlsxFilename, contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: xlsxBase64 },
+      ...attBrands.map(b=>({ name: b.pieceJointeMail.name, contentType: b.pieceJointeMail.type||'application/octet-stream', base64: dataUrlToBase64(b.pieceJointeMail.dataUrl) })),
+    ];
+    const blob = buildDevisEmlBlob({ toEmails, ccEmails, subject, htmlBody, attachments });
+    const emlName = `${subject || (d&&d.number) || 'devis'}`.replace(/[\\/:*?"<>|]+/g,' ').trim().slice(0,120) + '.eml';
+    downloadBlob(blob, emlName);
+    markDevisSent(id);
+    closeModal();
+    render();
+    const fichierMsg = attBrands.length ? `, le fichier Excel et ${attBrands.length} pièce${attBrands.length>1?'s':''} jointe${attBrands.length>1?'s':''} du fournisseur` : ', et le fichier Excel';
+    showToast(`Email téléchargé (PDF du devis${fichierMsg} déjà joints${hasCustomSignature?', signature comprise':''}) — statut passé à "Envoyé". Ouvrez le fichier téléchargé pour obtenir le brouillon complet dans votre messagerie.`, 7000);
+  }catch(e){
+    console.error(e);
+    if(btn){ btn.disabled = false; btn.textContent = "⬇ Télécharger l'email (pièces jointes incluses)"; }
     showToast("Échec de la préparation de l'email : "+(e.message||String(e)));
   }
 }
@@ -16203,7 +16292,7 @@ const MU_RO_FUNCS = ['saveBrand','deleteBrand','restoreFromTrash','permanentlyDe
   'addDevisSuiviNote','removeDevisSuiviNote','changeDevisApporteur','changeDevisStatus','deleteDevis','setCommissionEntry','setCommissionComment',
   'importDevisPdfFile','attachDevisPdfFile','deleteDevisTemplate','duplicateTemplateToDevis','duplicateDraftDevis','duplicateDevisToTemplate','saveListeDates',
   'saveDraftDevisTemplate','saveDraftDevis','finalizeSaveDraftDevis','confirmSaveDevisKeepNumber','confirmSaveDevisNewVersion','saveOutlookConfig',
-  'saveDraftAndOpenSend','markDevisSent','confirmSendDevisMail','confirmSendDevisMailFallback','updateBrandHistoryField','deleteBrandHistoryEntry',
+  'saveDraftAndOpenSend','markDevisSent','confirmSendDevisMail','confirmSendDevisMailFallbackSimple','confirmSendDevisMailEml','updateBrandHistoryField','deleteBrandHistoryEntry',
   'addBrandHistoryEntry','saveIcsLink','runImportIcsLink','runImportAgenda','confirmAgendaImport','setCaVvaMonth','changeDrillDownApporteur',
   'changeDrillDownStatus','addCustomVisitTask','restoreBackupFile','clearBrandTarifs',
   'clientDetailChangeApporteur','clientDetailChangeEtat','clientDetailChangeStatus','deleteDevisVersion','restoreDevisVersion',
