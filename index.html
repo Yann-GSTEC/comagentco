@@ -633,12 +633,12 @@ body{
   font-size:14px;
   -webkit-font-smoothing:antialiased;
 }
-h1,h2,h3,.display{
+h1:not(.signature-editor *),h2:not(.signature-editor *),h3:not(.signature-editor *),.display{
   font-family:'Space Grotesk','Inter',system-ui,sans-serif;
   letter-spacing:-0.01em;
 }
 .num{font-variant-numeric:tabular-nums;}
-a{color:inherit;}
+a:not(.signature-editor *){color:inherit;}
 button{font-family:inherit;}
 ::selection{background:var(--accent);color:var(--accent-ink);}
 
@@ -780,13 +780,13 @@ button{font-family:inherit;}
 .dash-card.drag-over{outline:2px dashed var(--accent);outline-offset:-3px;}
 .dash-card.dragging{opacity:.4;}
 
-table{width:100%;border-collapse:collapse;}
-th{
+table:not(.signature-editor *){width:100%;border-collapse:collapse;}
+th:not(.signature-editor *){
   text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.05em;
   color:var(--muted);font-weight:600;padding:9px 12px;border-bottom:1px solid var(--line);
   white-space:nowrap;
 }
-td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:13.5px;}
+td:not(.signature-editor *){padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:13.5px;}
 tbody tr:hover{background:var(--surface-2);}
 .contacts-sheet th{background:var(--surface-2);}
 .contacts-sheet td{font-size:12.5px;padding:7px 12px;}
@@ -1005,13 +1005,16 @@ textarea{resize:none;overflow-y:hidden;}
   background:#fff;
 }
 .signature-editor:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent);}
-/* Isole entièrement le contenu collé des styles de l'application (tableaux, cellules, polices,
-   couleurs…) pour qu'une signature Outlook s'affiche ici — et dans l'email envoyé — avec son
-   rendu d'origine, fidèle au navigateur, et non habillée par le design de ComAgentCo. */
+/* Isole le contenu collé des styles de l'application : les sélecteurs génériques de l'appli
+   (table, th, td, a…) excluent désormais explicitement la zone de signature (voir plus haut
+   table:not(.signature-editor *) etc.), donc rien ici n'a besoin d'écraser quoi que ce soit —
+   une signature Outlook (y compris ses tableaux avec width/cellpadding/cellspacing en attributs
+   HTML) s'affiche avec son rendu d'origine, fidèle au navigateur, et non habillée par le design
+   de ComAgentCo. La police/couleur ci-dessous n'est qu'un repli pour le texte qui n'a pas de
+   style propre (elle reste écrasée par les styles inline que colle Outlook sur chaque élément). */
 .signature-editor{font-family:Calibri,Candara,Segoe,'Segoe UI',Optima,Arial,sans-serif;font-size:11pt;color:#000;line-height:normal;}
-.signature-editor *{all:revert;}
 .signature-editor img{max-width:100%;height:auto;}
-.signature-editor:empty::before{all:revert;content:'Collez votre signature Outlook ici (Ctrl+V)…';color:var(--muted);font-family:'Inter',system-ui,-apple-system,sans-serif;font-size:13.5px;}
+.signature-editor:empty::before{content:'Collez votre signature Outlook ici (Ctrl+V)…';color:var(--muted);font-family:'Inter',system-ui,-apple-system,sans-serif;font-size:13.5px;}
 
 
 .chart-wrap{position:relative;height:260px;}
