@@ -11453,7 +11453,7 @@ function devisFormHtml(){
 
       <div class="section-title">Date</div>
       <div class="field-row" style="margin-bottom:30px;">
-        <div class="field" style="max-width:170px;margin-bottom:0;"><label>Date de création</label><input type="date" id="d_date" value="${draft.date}" onchange="draft.date=this.value; if(draft.validUntilAuto!==false){draft.validUntil=defaultValidUntil(draft.type, draft.date, devisValidityBrandId());} applyInstallerNetPrices(); refreshDevisModal();"></div>
+        <div class="field" style="max-width:170px;margin-bottom:0;"><label>Date de création</label><input type="date" id="d_date" value="${draft.date}" onchange="draft.date=this.value; if(draft.validUntilAuto!==false){draft.validUntil=defaultValidUntil(draft.type, draft.date, devisValidityBrandId());} applyClientNetPrices(); applyInstallerNetPrices(); refreshDevisModal();"></div>
         <div class="field" style="max-width:170px;margin-bottom:0;"><label>Date de validité</label><input type="date" id="d_validUntil" value="${draft.validUntil||''}" onchange="draft.validUntil=this.value; draft.validUntilAuto=false;"></div>
       </div>
 
@@ -12008,6 +12008,47 @@ function devisSearchInstallers(q){
   res.list = res.list.slice(0,30);
   box.innerHTML = clientSearchResultsHtml(res, 'setDevisInstaller');
 }
+/* Prix d'achat HT = prix net de la liste de prix nets du client (société) du devis, pour les lignes où
+   ce client a un prix net valide à la date du devis. Un prix d'achat modifié à la main (ligne ou remise)
+   n'est jamais écrasé ; un prix net appliqué automatiquement est retiré ou remplacé quand on change de
+   client, de date, ou si la liste n'est plus valide. */
+function applyClientNetPrices(){
+  const res = { applied:0, missing:0 };
+  if(!draft || draft.isTemplate || !Array.isArray(draft.lines)) return res;
+  const clientId = draft.clientId;
+  draft.lines.forEach(l=>{
+    if(l.isTitleLine || l.isSubtotalLine || l.isFraisPort || l.isFraisChantier || l.isEcoPart || !l.reference || !l.brandId) return;
+    if(l.distribManuallySet) return; // prix d'achat modifié à la main : on n'y touche pas
+    const hadNetApplied = l.prixNetApplied && l.prixNetTarget==='distri';
+    const entry = clientId ? findClientNetPriceEntry(clientId, l.brandId, l.reference, draft.date) : null;
+    if(entry && entry.prixNet>0){
+      const puTarif = l.prixUnitaire||0;
+      let r1 = 0;
+      if(puTarif>0){ r1 = +((1 - (entry.prixNet/puTarif)) * 100).toFixed(2); if(r1<0) r1 = 0; }
+      l.remisePct1 = r1; l.remisePct2 = 0; l.remisePct3 = 0;
+      l.prixNetApplied = true; l.prixNetTarget = 'distri'; l.netPriceOverride = entry.prixNet;
+      res.applied++;
+    } else {
+      if(hadNetApplied){
+        // Le client n'a plus de prix net pour cette référence (changement de client, liste expirée…) :
+        // on retire le prix net précédemment appliqué, comme si la ligne venait d'être ajoutée.
+        l.prixNetApplied = false; l.prixNetTarget = null; l.netPriceOverride = null;
+        l.remisePct1 = 0; l.remisePct2 = 0; l.remisePct3 = 0;
+      }
+      if(clientId) res.missing++;
+    }
+  });
+  return res;
+}
+function clientNetPricesToast(res){
+  const c = state.clients.find(x=>x.id===draft.clientId);
+  if(!c) return;
+  const nom = clientDisplayName(c);
+  const hasLists = (c.netPriceListeIds||[]).length>0;
+  if(!hasLists) return; // rien à signaler : ce client n'a pas de liste de prix nets
+  if(res.applied===0 && res.missing===0) showToast(`Client : ${nom}. Les prix d'achat HT se rempliront à l'ajout des lignes depuis sa liste de prix nets.`, 4000);
+  else showToast(`Prix d'achat HT repris de la liste de prix nets de ${nom} : ${res.applied} ligne(s) renseignée(s)${res.missing?`, ${res.missing} sans prix net (ou liste non valide à la date du devis)`:''}.`, 5500);
+}
 /* Prix de vente conseillé HT = prix net de la liste de prix nets de l'installateur concerné (devis à un distributeur).
    Les prix saisis à la main (prix de vente ou marge) ne sont jamais écrasés ; ceux remplis automatiquement
    sont retirés ou remplacés quand on change d'installateur. */
@@ -12072,7 +12113,9 @@ function setDevisClient(id){
     const p = primaryContact(c);
     if(p) draft.attentionA = contactFullName(p);
   }
+  const res = applyClientNetPrices();
   refreshDevisModal();
+  if(prevId !== id) clientNetPricesToast(res);
 }
 function contactFullName(ct){
   if(!ct) return '';
