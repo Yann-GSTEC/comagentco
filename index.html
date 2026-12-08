@@ -3514,7 +3514,7 @@ function openBrandForm(id){
         <div class="field">
           <label>Signature pour les emails de devis de ce fournisseur <span class="helper" style="display:inline;">(collez directement votre signature Outlook — Ctrl+V — images comprises)</span></label>
           <div id="f_emailSignatureRich" contenteditable="true" class="signature-editor"
-            onpaste="setTimeout(()=>{persistifySignatureImages(document.getElementById('f_emailSignatureRich'));},60)"
+            onpaste="handleSignaturePaste(event)"
           >${b&&b.emailSignatureHtml ? b.emailSignatureHtml : (b&&b.emailSignature ? escapeHtml(b.emailSignature).replace(/\n/g,'<br>') : '')}</div>
           <div style="display:flex;gap:8px;margin-top:8px;">
             <button type="button" class="btn btn-sm btn-ghost" onclick="document.getElementById('f_emailSignatureRich').innerHTML=''; document.getElementById('f_emailSignatureRich').focus();">Vider la signature</button>
@@ -3656,6 +3656,25 @@ function cleanupSignaturePaste(container){
     const isEmpty = !el.textContent.trim() && !el.querySelector('img') && (html==='' || html==='<br>');
     if(isEmpty) el.remove();
   });
+}
+function handleSignaturePaste(e){
+  // Le collage "par défaut" du navigateur dans un champ éditable repasse le HTML du presse-papiers
+  // dans son propre moteur de normalisation (ré-écriture de certains styles, parfois perte des
+  // balises <style> associées aux classes Outlook/Word) avant de l'insérer. Pour garantir une
+  // fidélité à l'identique avec la signature Outlook copiée (styles, classes, tableaux, marges),
+  // on récupère ici le HTML brut du presse-papiers et on l'insère nous-mêmes, sans intermédiaire.
+  e.preventDefault();
+  const dt = e.clipboardData || window.clipboardData;
+  const el = document.getElementById('f_emailSignatureRich');
+  if(!dt){ return; }
+  const html = dt.getData('text/html');
+  if(html){
+    el.innerHTML = html;
+  } else {
+    const text = dt.getData('text/plain')||'';
+    el.innerHTML = escapeHtml(text).replace(/\n/g,'<br>');
+  }
+  setTimeout(()=>persistifySignatureImages(el), 60);
 }
 function persistifySignatureImages(container){
   if(!container) return;
