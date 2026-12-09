@@ -5098,6 +5098,80 @@ function addClientPartner(id){
   refreshClientPartnersTable();
 }
 function removeClientPartner(i){ clientDraftPartners.splice(i,1); refreshClientPartnersTable(); }
+
+/* ---- Concurrence : pour chaque marque représentée chez ce client, le(s) concurrent(s) en face ---- */
+let clientDraftConcurrence = [];
+function renderClientConcurrenceTable(){
+  if(clientDraftConcurrence.length===0) return `<tr><td colspan="8" class="helper" style="text-align:center;padding:14px;">Aucune concurrence renseignée pour l'instant.</td></tr>`;
+  return clientDraftConcurrence.map((r,i)=>`
+    <tr>
+      <td><select onchange="clientDraftConcurrence[${i}].brandId=this.value;">
+        <option value="" ${!r.brandId?'selected':''}>— Marque —</option>
+        ${visibleBrands(r.brandId).slice().sort((a,b)=>a.name.localeCompare(b.name)).map(b=>`<option value="${b.id}" ${r.brandId===b.id?'selected':''}>${escapeHtml(b.name)}</option>`).join('')}
+      </select></td>
+      <td><input type="text" value="${escapeHtml(r.concurrents||'')}" placeholder="Ex. Legrand, Schneider…" onchange="clientDraftConcurrence[${i}].concurrents=this.value;"></td>
+      <td><input type="text" list="dl_famillesArticles_conc_${i}" value="${escapeHtml(r.typeProduit||'')}" placeholder="Type de produit" onchange="clientDraftConcurrence[${i}].typeProduit=this.value;">${datalistHtml('dl_famillesArticles_conc_'+i,'famillesArticles',r.brandId)}</td>
+      <td><select onchange="clientDraftConcurrence[${i}].mode=this.value; refreshClientConcurrenceTable();">
+        <option value="Direct" ${r.mode!=='Distribution'?'selected':''}>Direct</option>
+        <option value="Distribution" ${r.mode==='Distribution'?'selected':''}>Distribution</option>
+      </select></td>
+      <td>${r.mode==='Distribution'?`<input type="text" value="${escapeHtml(r.distributeur||'')}" placeholder="Nom du distributeur" onchange="clientDraftConcurrence[${i}].distributeur=this.value;">`:'<span class="helper">—</span>'}</td>
+      <td><input type="number" min="0" max="100" step="0.1" value="${r.partPct||r.partPct===0?r.partPct:''}" placeholder="%" onchange="clientDraftConcurrence[${i}].partPct=this.value===''?null:(parseFloat(this.value)||0);"></td>
+      <td><input type="number" min="0" step="1" value="${r.ca||r.ca===0?r.ca:''}" placeholder="€" onchange="clientDraftConcurrence[${i}].ca=this.value===''?null:(parseFloat(this.value)||0);"></td>
+      <td><button type="button" class="btn btn-sm btn-ghost btn-danger" onclick="clientDraftConcurrence.splice(${i},1); refreshClientConcurrenceTable();">✕</button></td>
+    </tr>
+  `).join('');
+}
+function refreshClientConcurrenceTable(){
+  const body = document.getElementById('clientConcurrenceBody');
+  if(body) body.innerHTML = renderClientConcurrenceTable();
+}
+
+/* ---- Répartition du CA d'un client par famille de produits ---- */
+const CA_FAMILLES = [
+  {key:'eclairage', label:'Éclairage'},
+  {key:'courantFaible', label:'Courant faible'},
+  {key:'courantFort', label:'Courant fort'},
+  {key:'cableCheminement', label:'Câble et cheminement'},
+  {key:'distributionTableau', label:'Distribution et tableau'},
+  {key:'appareillage', label:'Appareillage'},
+  {key:'domotique', label:'Domotique'}
+];
+let clientDraftCaGlobal = null;
+let clientDraftCaFamilles = {};
+function clientCaRepartitionHtml(){
+  const total = parseFloat(clientDraftCaGlobal)||0;
+  const sum = CA_FAMILLES.reduce((s,f)=>s+(parseFloat(clientDraftCaFamilles[f.key])||0),0);
+  return `
+    <div class="field" style="max-width:260px;"><label>CA global du client (€)</label>
+      <input type="number" min="0" step="1" id="f_caGlobal" value="${clientDraftCaGlobal||clientDraftCaGlobal===0?clientDraftCaGlobal:''}" placeholder="0" oninput="clientDraftCaGlobal=this.value===''?null:(parseFloat(this.value)||0); refreshClientCaRepartition();">
+    </div>
+    <div class="section-title" style="margin-top:18px;">Répartition par famille</div>
+    <div class="table-wrap lines-table">
+      <table>
+        <thead><tr><th>Famille</th><th style="width:180px;">CA (€)</th><th style="width:120px;">% du CA global</th></tr></thead>
+        <tbody>
+          ${CA_FAMILLES.map(f=>{
+            const v = clientDraftCaFamilles[f.key];
+            const pct = total>0 ? ((parseFloat(v)||0)/total*100) : null;
+            return `<tr>
+              <td>${escapeHtml(f.label)}</td>
+              <td><input type="number" min="0" step="1" value="${v||v===0?v:''}" placeholder="0" oninput="clientDraftCaFamilles['${f.key}']=this.value===''?null:(parseFloat(this.value)||0); refreshClientCaRepartition();"></td>
+              <td class="helper" id="caPct_${f.key}">${pct===null?'—':pct.toFixed(1)+' %'}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+        <tfoot><tr><td style="font-weight:600;">Total réparti</td><td style="font-weight:600;">${fmtMoney(sum)}</td><td class="helper">${total>0?(sum/total*100).toFixed(1)+' %':'—'}</td></tr></tfoot>
+      </table>
+    </div>
+    ${total>0 && Math.abs(sum-total)>0.5 ? `<div class="helper" style="margin-top:8px;color:var(--danger);">La somme des familles (${fmtMoney(sum)}) ne correspond pas au CA global (${fmtMoney(total)}).</div>` : ''}
+  `;
+}
+function refreshClientCaRepartition(){
+  const box = document.getElementById('clientCaRepartitionBox');
+  if(box) box.innerHTML = clientCaRepartitionHtml();
+}
+
 function absorbDuplicateClientData(keep, other){
   // Ce que la fiche supprimée apportait à la fiche conservée : notes de suivi, remises, listes de prix nets
   keep.history = (keep.history||[]).concat(other.history||[]);
@@ -5179,6 +5253,9 @@ function openClientForm(id){
   clientDraftContacts = c && c.contacts ? JSON.parse(JSON.stringify(c.contacts)).map(normalizeClientContact) : [];
   clientDraftRemises = c ? JSON.parse(JSON.stringify(clientRemiseRules(c))) : [];
   clientDraftPartners = c && c.partenaires ? JSON.parse(JSON.stringify(c.partenaires)) : [];
+  clientDraftConcurrence = c && c.concurrence ? JSON.parse(JSON.stringify(c.concurrence)) : [];
+  clientDraftCaGlobal = c && (c.caGlobal||c.caGlobal===0) ? c.caGlobal : null;
+  clientDraftCaFamilles = c && c.caFamilles ? JSON.parse(JSON.stringify(c.caFamilles)) : {};
   clientDraftId = id || null;
   openModal(`
     <div class="modal-head"><h3>${c?'Modifier le client':'Nouveau client'}</h3><button class="close-x" onclick="closeModal()">✕</button></div>
@@ -5187,6 +5264,8 @@ function openClientForm(id){
       <button type="button" class="client-form-tab" data-tab="contacts" onclick="switchClientFormTab('contacts')">Personnes à contacter chez le client</button>
       <button type="button" class="client-form-tab" data-tab="remises" onclick="switchClientFormTab('remises')">Remise tarif par défaut</button>
       <button type="button" class="client-form-tab" data-tab="partenaires" onclick="switchClientFormTab('partenaires')">Partenaires</button>
+      <button type="button" class="client-form-tab" data-tab="concurrence" onclick="switchClientFormTab('concurrence')">Concurrence</button>
+      <button type="button" class="client-form-tab" data-tab="ca" onclick="switchClientFormTab('ca')">Répartition du CA</button>
     </div>
     <div class="modal-body">
       <div class="client-form-panel" data-panel="fiche" style="display:block;">
@@ -5279,6 +5358,20 @@ function openClientForm(id){
         </div>
         <datalist id="dl_partnerTypes">${PARTNER_TYPES.map(t=>`<option value="${escapeHtml(t)}">`).join('')}</datalist>
         <div id="clientPartnersBox">${renderClientPartnersTable(c?c.id:null)}</div>
+      </div>
+      <div class="client-form-panel" data-panel="concurrence" style="display:none;">
+        <div class="helper" style="margin-bottom:10px;">Pour chaque marque que vous représentez chez ce client, la ou les marques concurrentes en face : type de produit concerné, si l'affaire se joue en direct ou via un distributeur (et lequel), et la part de marché de ce concurrent en % et/ou en CA.</div>
+        <div class="table-wrap lines-table">
+          <table>
+            <thead><tr><th style="width:170px;">Marque représentée</th><th style="width:180px;">Marque(s) concurrente(s)</th><th style="width:160px;">Type de produit</th><th style="width:120px;">Direct / Distribution</th><th style="width:170px;">Distributeur</th><th style="width:90px;">Part (%)</th><th style="width:110px;">CA (€)</th><th></th></tr></thead>
+            <tbody id="clientConcurrenceBody">${renderClientConcurrenceTable()}</tbody>
+          </table>
+        </div>
+        <button type="button" class="btn btn-sm" style="margin-top:8px;" onclick="clientDraftConcurrence.push({id:uid(),brandId:'',concurrents:'',typeProduit:'',mode:'Direct',distributeur:'',partPct:null,ca:null}); refreshClientConcurrenceTable();">+ Ajouter une concurrence</button>
+      </div>
+      <div class="client-form-panel" data-panel="ca" style="display:none;">
+        <div class="helper" style="margin-bottom:10px;">Chiffre d'affaires global réalisé chez ce client, et sa répartition par famille de produits.</div>
+        <div id="clientCaRepartitionBox">${clientCaRepartitionHtml()}</div>
       </div>
     </div>
     <div class="modal-foot">
@@ -5494,6 +5587,9 @@ function saveClient(id){
     actif: !document.getElementById('f_inactif').checked,
     contacts: clientDraftContacts.map(normalizeClientContact),
     partenaires: clientDraftPartners.filter(p=>p.clientId),
+    concurrence: clientDraftConcurrence.filter(r=>r.brandId||r.concurrents||r.typeProduit||r.distributeur||r.partPct||r.ca),
+    caGlobal: clientDraftCaGlobal,
+    caFamilles: clientDraftCaFamilles,
   };
   if(id){
     const existing = state.clients.find(x=>x.id===id);
