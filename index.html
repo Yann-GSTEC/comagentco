@@ -13891,6 +13891,10 @@ function openSendDevisModal(id){
     </div>
     <div class="modal-foot">
       <button class="btn" onclick="closeModal()">Annuler</button>
+      ${(window.desktopFs && window.desktopFs.openEml)?
+        `<button class="btn" id="sendmail_outlook_btn" onclick="confirmOpenDevisMailOutlook('${d.id}', ${soleBrand?`'${soleBrand.id}'`:'null'})" title="Ouvre le brouillon complet (destinataire, objet, message, signature, PDF/Excel/pièces jointes) directement dans Outlook, pour vérification avant envoi manuel">📧 Ouvrir sur Outlook</button>`
+        : ''
+      }
       ${connected?
         `<button class="btn btn-primary" id="sendmail_btn" onclick="confirmSendDevisMail('${d.id}', ${soleBrand?`'${soleBrand.id}'`:'null'})">Envoyer</button>`:
         `<button class="btn btn-ghost btn-sm" id="sendmail_simple_btn" onclick="confirmSendDevisMailFallbackSimple('${d.id}', ${escapeHtml(JSON.stringify(signaturePlain))})" title="Ouvre un brouillon en texte simple dans votre messagerie, sans pièce jointe (à glisser soi-même) — utile si le fichier .eml ne s'ouvre pas correctement sur votre poste">Brouillon simple sans pièce jointe</button>
@@ -13999,7 +14003,7 @@ function buildEmlPart(boundary, name, contentType, base64, opts){
    qu'un simple lien mailto ne permet pas) et toutes les pièces jointes (PDF du devis, Excel,
    documents du/des fournisseur(s)) — le tout dans un seul fichier à double-cliquer pour obtenir
    un brouillon complet dans la messagerie par défaut (Outlook, Mail, Thunderbird…). */
-function buildDevisEmlBlob({ toEmails, ccEmails, subject, htmlBody, attachments }){
+function buildDevisEmlString({ toEmails, ccEmails, subject, htmlBody, attachments }){
   const boundary = 'B_' + uid().replace(/-/g,'') + '_' + Date.now();
   let imgIdx = 0;
   const inlineImgs = [];
@@ -14021,11 +14025,18 @@ function buildDevisEmlBlob({ toEmails, ccEmails, subject, htmlBody, attachments 
   msg += `--${boundary}\r\nContent-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${base64Wrap(btoa(unescape(encodeURIComponent(htmlWithCids))))}\r\n`;
   allParts.forEach(p=>{ msg += buildEmlPart(boundary, p.name, p.contentType, p.base64, {inline:p.inline, cid:p.cid}); });
   msg += `--${boundary}--`;
-  return new Blob([msg], {type:'message/rfc822'});
+  return msg;
 }
-async function confirmSendDevisMailEml(id, soleBrandId){
+function buildDevisEmlBlob(opts){
+  return new Blob([buildDevisEmlString(opts)], {type:'message/rfc822'});
+}
+/* Rassemble tout ce qu'il faut pour composer l'email d'un devis (destinataires, objet, corps HTML avec
+   signature, PDF + Excel + pièces jointes fournisseur en base64) à partir du formulaire ouvert par
+   openSendDevisModal — réutilisé à la fois par le téléchargement .eml et par l'ouverture directe dans
+   Outlook (bureau). */
+async function prepareDevisEmlParts(id, soleBrandId){
   const toRaw = document.getElementById('sendmail_to').value.trim();
-  if(!toRaw){ showToast('Renseignez au moins un destinataire.'); return; }
+  if(!toRaw) throw new Error('Renseignez au moins un destinataire.');
   const toEmails = toRaw.split(/[,;]/).map(e=>e.trim()).filter(Boolean);
   const ccRaw = (document.getElementById('sendmail_cc')||{}).value||'';
   const ccEmails = ccRaw.split(/[,;]/).map(e=>e.trim()).filter(Boolean);
@@ -14034,28 +14045,66 @@ async function confirmSendDevisMailEml(id, soleBrandId){
   const soleBrand = soleBrandId ? state.brands.find(b=>b.id===soleBrandId) : null;
   const hasCustomSignature = soleBrand && (soleBrand.emailSignatureHtml||'').trim();
   const htmlBody = escapeHtmlBody(plainBody) + (hasCustomSignature ? '<br><br>'+soleBrand.emailSignatureHtml : '');
+  const d = state.devis.find(x=>x.id===id) || (draft && draft.id===id ? draft : null);
+  const pdf = await exportDevisPdf(id, 'base64');
+  if(!pdf) throw new Error('Impossible de générer le PDF du devis.');
+  const xlsxFilename = `${(d&&d.number)||'devis'}.xlsx`;
+  const xlsxBase64 = devisExcelBase64(d);
+  const attBrands = brandAttachmentsForDevis(d);
+  const attachments = [
+    { name: pdf.filename, contentType:'application/pdf', base64: pdf.base64 },
+    { name: xlsxFilename, contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: xlsxBase64 },
+    ...attBrands.map(b=>({ name: b.pieceJointeMail.name, contentType: b.pieceJointeMail.type||'application/octet-stream', base64: dataUrlToBase64(b.pieceJointeMail.dataUrl) })),
+  ];
+  return { d, subject, toEmails, ccEmails, htmlBody, attachments, hasCustomSignature, attBrandsCount: attBrands.length };
+}
+/* Ouvre directement le brouillon complet (destinataires, objet, message, signature, PDF/Excel/pièces
+   jointes) dans Outlook de bureau — sans passer par un fichier .eml à retrouver puis double-cliquer.
+   Uniquement disponible dans l'application de bureau ComAgentCo (voir window.desktopFs.openEml,
+   exposée par preload.js / main.js) ; en mode web, on retombe sur le téléchargement du .eml habituel. */
+async function confirmOpenDevisMailOutlook(id, soleBrandId){
+  const btn = document.getElementById('sendmail_outlook_btn');
+  const originalLabel = btn ? btn.textContent : '';
+  if(btn){ btn.disabled = true; btn.textContent = 'Préparation…'; }
+  try{
+    const parts = await prepareDevisEmlParts(id, soleBrandId);
+    const emlString = buildDevisEmlString(parts);
+    if(window.desktopFs && window.desktopFs.openEml){
+      const err = await window.desktopFs.openEml(emlString);
+      if(err) throw new Error(err);
+      markDevisSent(id);
+      closeModal();
+      render();
+      showToast('Brouillon ouvert dans Outlook — vérifiez-le puis cliquez sur "Envoyer" depuis Outlook.', 6000);
+    } else {
+      // Mode web (hors application de bureau) : impossible de piloter Outlook directement, on retombe
+      // sur le téléchargement du fichier .eml, à ouvrir soi-même pour obtenir le même brouillon.
+      const emlName = `${parts.subject || (parts.d&&parts.d.number) || 'devis'}`.replace(/[\\/:*?"<>|]+/g,' ').trim().slice(0,120) + '.eml';
+      downloadBlob(new Blob([emlString], {type:'message/rfc822'}), emlName);
+      markDevisSent(id);
+      closeModal();
+      render();
+      showToast("Email téléchargé — ouvrez le fichier pour obtenir le brouillon dans Outlook (l'ouverture directe n'est possible que depuis l'application de bureau ComAgentCo).", 7000);
+    }
+  }catch(e){
+    console.error(e);
+    if(btn){ btn.disabled = false; btn.textContent = originalLabel || '📧 Ouvrir sur Outlook'; }
+    showToast("Échec de l'ouverture dans Outlook : "+(e.message||String(e)));
+  }
+}
+async function confirmSendDevisMailEml(id, soleBrandId){
   const btn = document.getElementById('sendmail_btn');
   if(btn){ btn.disabled = true; btn.textContent = 'Préparation…'; }
   try{
-    const d = state.devis.find(x=>x.id===id) || (draft && draft.id===id ? draft : null);
-    const pdf = await exportDevisPdf(id, 'base64');
-    if(!pdf) throw new Error('Impossible de générer le PDF du devis.');
-    const xlsxFilename = `${(d&&d.number)||'devis'}.xlsx`;
-    const xlsxBase64 = devisExcelBase64(d);
-    const attBrands = brandAttachmentsForDevis(d);
-    const attachments = [
-      { name: pdf.filename, contentType:'application/pdf', base64: pdf.base64 },
-      { name: xlsxFilename, contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: xlsxBase64 },
-      ...attBrands.map(b=>({ name: b.pieceJointeMail.name, contentType: b.pieceJointeMail.type||'application/octet-stream', base64: dataUrlToBase64(b.pieceJointeMail.dataUrl) })),
-    ];
-    const blob = buildDevisEmlBlob({ toEmails, ccEmails, subject, htmlBody, attachments });
-    const emlName = `${subject || (d&&d.number) || 'devis'}`.replace(/[\\/:*?"<>|]+/g,' ').trim().slice(0,120) + '.eml';
+    const parts = await prepareDevisEmlParts(id, soleBrandId);
+    const blob = buildDevisEmlBlob(parts);
+    const emlName = `${parts.subject || (parts.d&&parts.d.number) || 'devis'}`.replace(/[\\/:*?"<>|]+/g,' ').trim().slice(0,120) + '.eml';
     downloadBlob(blob, emlName);
     markDevisSent(id);
     closeModal();
     render();
-    const fichierMsg = attBrands.length ? `, le fichier Excel et ${attBrands.length} pièce${attBrands.length>1?'s':''} jointe${attBrands.length>1?'s':''} du fournisseur` : ', et le fichier Excel';
-    showToast(`Email téléchargé (PDF du devis${fichierMsg} déjà joints${hasCustomSignature?', signature comprise':''}) — statut passé à "Envoyé". Ouvrez le fichier téléchargé pour obtenir le brouillon complet dans votre messagerie.`, 7000);
+    const fichierMsg = parts.attBrandsCount ? `, le fichier Excel et ${parts.attBrandsCount} pièce${parts.attBrandsCount>1?'s':''} jointe${parts.attBrandsCount>1?'s':''} du fournisseur` : ', et le fichier Excel';
+    showToast(`Email téléchargé (PDF du devis${fichierMsg} déjà joints${parts.hasCustomSignature?', signature comprise':''}) — statut passé à "Envoyé". Ouvrez le fichier téléchargé pour obtenir le brouillon complet dans votre messagerie.`, 7000);
   }catch(e){
     console.error(e);
     if(btn){ btn.disabled = false; btn.textContent = "⬇ Télécharger l'email (pièces jointes incluses)"; }
@@ -16362,7 +16411,7 @@ const MU_RO_FUNCS = ['saveBrand','deleteBrand','restoreFromTrash','permanentlyDe
   'addDevisSuiviNote','removeDevisSuiviNote','changeDevisApporteur','changeDevisStatus','deleteDevis','setCommissionEntry','setCommissionComment',
   'importDevisPdfFile','attachDevisPdfFile','deleteDevisTemplate','duplicateTemplateToDevis','duplicateDraftDevis','duplicateDevisToTemplate','saveListeDates',
   'saveDraftDevisTemplate','saveDraftDevis','finalizeSaveDraftDevis','confirmSaveDevisKeepNumber','confirmSaveDevisNewVersion','saveOutlookConfig',
-  'saveDraftAndOpenSend','markDevisSent','confirmSendDevisMail','confirmSendDevisMailFallbackSimple','confirmSendDevisMailEml','updateBrandHistoryField','deleteBrandHistoryEntry',
+  'saveDraftAndOpenSend','markDevisSent','confirmSendDevisMail','confirmSendDevisMailFallbackSimple','confirmSendDevisMailEml','confirmOpenDevisMailOutlook','updateBrandHistoryField','deleteBrandHistoryEntry',
   'addBrandHistoryEntry','saveIcsLink','runImportIcsLink','runImportAgenda','confirmAgendaImport','setCaVvaMonth','changeDrillDownApporteur',
   'changeDrillDownStatus','addCustomVisitTask','restoreBackupFile','clearBrandTarifs',
   'clientDetailChangeApporteur','clientDetailChangeEtat','clientDetailChangeStatus','deleteDevisVersion','restoreDevisVersion',
