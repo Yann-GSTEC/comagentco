@@ -13891,10 +13891,7 @@ function openSendDevisModal(id){
     </div>
     <div class="modal-foot">
       <button class="btn" onclick="closeModal()">Annuler</button>
-      ${(window.desktopFs && window.desktopFs.openEml)?
-        `<button class="btn" id="sendmail_outlook_btn" onclick="confirmOpenDevisMailOutlook('${d.id}', ${soleBrand?`'${soleBrand.id}'`:'null'})" title="Ouvre le brouillon complet (destinataire, objet, message, signature, PDF/Excel/pièces jointes) directement dans Outlook, pour vérification avant envoi manuel">📧 Ouvrir sur Outlook</button>`
-        : ''
-      }
+      <button class="btn" id="sendmail_outlook_btn" onclick="confirmOpenDevisMailOutlook('${d.id}', ${soleBrand?`'${soleBrand.id}'`:'null'})" title="${(window.desktopFs && window.desktopFs.openEml)?'Ouvre le brouillon complet (destinataire, objet, message, signature, PDF/Excel/pièces jointes) directement dans Outlook, pour vérification avant envoi manuel':"Télécharge le brouillon complet (destinataire, objet, message, signature, PDF/Excel/pièces jointes) : ouvrez le fichier téléchargé pour l'obtenir dans Outlook, prêt à vérifier avant envoi manuel"}">📧 Ouvrir sur Outlook</button>
       ${connected?
         `<button class="btn btn-primary" id="sendmail_btn" onclick="confirmSendDevisMail('${d.id}', ${soleBrand?`'${soleBrand.id}'`:'null'})">Envoyer</button>`:
         `<button class="btn btn-ghost btn-sm" id="sendmail_simple_btn" onclick="confirmSendDevisMailFallbackSimple('${d.id}', ${escapeHtml(JSON.stringify(signaturePlain))})" title="Ouvre un brouillon en texte simple dans votre messagerie, sans pièce jointe (à glisser soi-même) — utile si le fichier .eml ne s'ouvre pas correctement sur votre poste">Brouillon simple sans pièce jointe</button>
