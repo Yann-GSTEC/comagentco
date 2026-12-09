@@ -13800,10 +13800,12 @@ function buildDevisExcelWorkbook(d){
     if(l.isTitleLine) return [stripHtml(l.designation)||''];
     if(l.isSubtotalLine){
       const amt = subtotalAmountFor(d.lines||[], idx, d.destinataire);
-      const desigIdx = colDefs.findIndex(cdef=>cdef.key==='desig');
       const totalIdx = colDefs.findIndex(cdef=>cdef.key==='totalht');
       const row = colDefs.map(()=>'');
-      if(desigIdx>=0) row[desigIdx] = l.designation||'Sous-total';
+      // Même emplacement que dans le PDF : le libellé occupe toute la ligne jusqu'à la colonne
+      // qui précède le Total HT (et non la seule colonne Désignation).
+      const labelIdx = totalIdx>0 ? totalIdx-1 : 0;
+      row[labelIdx] = l.designation||'Sous-total';
       if(totalIdx>=0) row[totalIdx] = amt;
       return row;
     }
@@ -13864,6 +13866,14 @@ function openSendDevisModal(id){
           <br><br>Pour un envoi encore plus direct, sans passer par un fichier à ouvrir, vous pouvez aussi connecter Outlook gratuitement depuis <a href="#" onclick="closeModal(); setTab('parametres'); return false;">Paramètres</a> — cela reste optionnel.
         </div>
       `}
+      <div class="field" id="sendmail_attachments_field" ondragover="sendDevisAttachmentsDragOver(event)" ondragleave="sendDevisAttachmentsDragLeave(event)" ondrop="sendDevisAttachmentsDrop(event)">
+        <label>Pièces jointes <span class="helper" style="display:inline;">(cliquez sur un fichier pour l'ouvrir, ✕ pour le retirer, glissez-déposez ou utilisez le bouton pour en ajouter)</span></label>
+        <div id="sendmail_attachments_body"><div class="helper">Préparation des pièces jointes (PDF, Excel…)…</div></div>
+        <input type="file" id="sendmail_addfile_input" multiple style="display:none" onchange="addSendDevisAttachmentFiles(this.files)">
+        <div id="sendmail_attachments_dropzone" style="margin-top:6px;padding:10px;border:2px dashed var(--line);border-radius:8px;text-align:center;cursor:pointer;" onclick="document.getElementById('sendmail_addfile_input').click()">
+          <span class="helper">📎 Glissez-déposez des fichiers ici, ou <strong>cliquez pour en choisir</strong></span>
+        </div>
+      </div>
       <div class="field"><label>Destinataire(s) *</label><input type="text" data-email="1" id="sendmail_to" value="${escapeHtml(clientEmail)}" placeholder="email1@exemple.fr, email2@exemple.fr"></div>
       <div class="field"><label>Copie (CC) <span class="helper" style="display:inline;">— reprise automatiquement du champ "Email copie devis" du fournisseur, modifiable ici au cas par cas</span></label><input type="text" data-email="1" id="sendmail_cc" value="${escapeHtml(defaultCc)}" placeholder="email1@exemple.fr, email2@exemple.fr"></div>
       <div class="field"><label>Objet</label><input type="text" id="sendmail_subject" value="${escapeHtml(defaultSubject)}"></div>
@@ -13886,12 +13896,6 @@ function openSendDevisModal(id){
       `:`
       <div class="helper" style="margin-bottom:14px;">Aucune signature n'est ajoutée automatiquement — laissez ce champ tel quel pour que la signature configurée dans votre messagerie (Outlook) s'applique.</div>
       `}
-      <div class="field">
-        <label>Pièces jointes <span class="helper" style="display:inline;">(retirez-en avec ✕, ou déposez les vôtres)</span></label>
-        <div id="sendmail_attachments_body"><div class="helper">Préparation des pièces jointes (PDF, Excel…)…</div></div>
-        <input type="file" id="sendmail_addfile_input" multiple style="display:none" onchange="addSendDevisAttachmentFiles(this.files)">
-        <button type="button" class="btn btn-sm btn-ghost" style="margin-top:6px;" onclick="document.getElementById('sendmail_addfile_input').click()">📎 Déposer un fichier</button>
-      </div>
     </div>
     <div class="modal-foot">
       <button class="btn" onclick="closeModal()">Annuler</button>
@@ -13957,18 +13961,57 @@ function renderSendDevisAttachmentsListBody(){
   if(!list.length) return `<div class="helper">Aucune pièce jointe${ui.sendDevisAttachmentsLoading?' (préparation en cours…)':''}.</div>`;
   return list.map((a,i)=>`
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;margin-bottom:5px;background:var(--surface-2);">
-      <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;cursor:pointer;" title="Ouvrir ${escapeHtml(a.name)}" onclick="openSendDevisAttachment(${i})">
         <span>📎</span>
-        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:300px;" title="${escapeHtml(a.name)}">${escapeHtml(a.name)}</span>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:300px;text-decoration:underline;">${escapeHtml(a.name)}</span>
         <span class="helper" style="white-space:nowrap;">${fmtFileSize(base64Size(a.base64))}${a.label?' · '+escapeHtml(a.label):''}</span>
       </div>
-      <button type="button" class="btn btn-sm btn-ghost btn-danger" title="Retirer cette pièce jointe" onclick="removeSendDevisAttachment(${i})">✕</button>
+      <button type="button" class="btn btn-sm btn-ghost btn-danger" title="Retirer cette pièce jointe" onclick="event.stopPropagation(); removeSendDevisAttachment(${i})">✕</button>
     </div>
   `).join('');
 }
 function refreshSendDevisAttachmentsList(){
   const body = document.getElementById('sendmail_attachments_body');
   if(body) body.innerHTML = renderSendDevisAttachmentsListBody();
+}
+function openSendDevisAttachment(idx){
+  const a = (ui.sendDevisAttachments||[])[idx];
+  if(!a) return;
+  try{
+    const byteChars = atob(a.base64);
+    const byteNumbers = new Array(byteChars.length);
+    for(let i=0;i<byteChars.length;i++){ byteNumbers[i] = byteChars.charCodeAt(i); }
+    const blob = new Blob([new Uint8Array(byteNumbers)], {type:a.contentType||'application/octet-stream'});
+    const url = URL.createObjectURL(blob);
+    const w = window.open(url, '_blank');
+    if(!w){
+      // Fenêtre bloquée par le navigateur : on télécharge le fichier à la place.
+      const link = document.createElement('a');
+      link.href = url; link.download = a.name||'piece-jointe';
+      document.body.appendChild(link); link.click(); link.remove();
+    }
+    setTimeout(()=>URL.revokeObjectURL(url), 30000);
+  }catch(e){
+    console.error(e);
+    showToast("Impossible d'ouvrir cette pièce jointe.");
+  }
+}
+function sendDevisAttachmentsDragOver(e){
+  e.preventDefault(); e.stopPropagation();
+  const z = document.getElementById('sendmail_attachments_dropzone');
+  if(z){ z.style.borderColor = 'var(--primary, #3a6ea5)'; z.style.background = 'var(--surface-2)'; }
+}
+function sendDevisAttachmentsDragLeave(e){
+  e.preventDefault(); e.stopPropagation();
+  const z = document.getElementById('sendmail_attachments_dropzone');
+  if(z){ z.style.borderColor = ''; z.style.background = ''; }
+}
+function sendDevisAttachmentsDrop(e){
+  e.preventDefault(); e.stopPropagation();
+  const z = document.getElementById('sendmail_attachments_dropzone');
+  if(z){ z.style.borderColor = ''; z.style.background = ''; }
+  const files = (e.dataTransfer && e.dataTransfer.files) || [];
+  addSendDevisAttachmentFiles(files);
 }
 function removeSendDevisAttachment(idx){
   ui.sendDevisAttachments.splice(idx,1);
