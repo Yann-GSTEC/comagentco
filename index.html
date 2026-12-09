@@ -11785,6 +11785,50 @@ function rmAssignedClientsForBrand(brandId){
   return dedupeByCompany(state.clients.filter(c=>(c.remiseMaxiBrandIds||[]).includes(brandId)));
 }
 
+/* ---- Alerte remise maxi dans le devis ---- */
+function lineEffectiveRemisePct(line){
+  // Remise globale réellement appliquée sur la ligne par rapport au PU Tarif, quelle que soit la façon
+  // dont le Prix d'achat HT a été obtenu (Remises 1/2/3, prix d'achat forcé manuellement, ou liste de
+  // prix nets) — c'est cette remise effective qu'il faut comparer au plafond du fournisseur.
+  const base = line.prixUnitaire||0;
+  if(base<=0) return 0;
+  return (1 - (lineDistribUnit(line)/base)) * 100;
+}
+function lineRemiseMaxiInfo(line){
+  // Renvoie les infos de plafond de remise pour cette ligne (fournisseur + client concernés), ou null
+  // si aucun plafond n'est configuré ou que ce client n'y est pas soumis.
+  if(!line || !line.brandId || !draft || !draft.clientId) return null;
+  const client = state.clients.find(x=>x.id===draft.clientId);
+  if(!client || !(client.remiseMaxiBrandIds||[]).includes(line.brandId)) return null;
+  const brand = state.brands.find(x=>x.id===line.brandId);
+  if(!brand || !(brand.remiseMaxi>0)) return null;
+  const pct = lineEffectiveRemisePct(line);
+  return { brand, pct, max: brand.remiseMaxi, exceeded: pct > brand.remiseMaxi + 0.005 };
+}
+function devisRemiseMaxiAlerts(){
+  if(!draft || draft.isTemplate) return [];
+  const byBrand = {};
+  (draft.lines||[]).filter(l=>!l.isTitleLine && !l.isSubtotalLine && !isFeeLine(l)).forEach(l=>{
+    const info = lineRemiseMaxiInfo(l);
+    if(info && info.exceeded){
+      if(!byBrand[info.brand.id]) byBrand[info.brand.id] = { brand:info.brand, lines:[] };
+      byBrand[info.brand.id].lines.push({ line:l, pct:info.pct, max:info.max });
+    }
+  });
+  return Object.values(byBrand);
+}
+function devisRemiseMaxiAlertHtml(){
+  if(!draft || draft.isTemplate) return '';
+  const alerts = devisRemiseMaxiAlerts();
+  if(!alerts.length) return '';
+  return alerts.map(a=>`
+    <div style="margin-top:12px;padding:10px 12px;border:1px solid #B3261E;border-left:4px solid #B3261E;border-radius:8px;background:#FDECEA;">
+      <strong>⚠ Remise maxi dépassée — ${escapeHtml(a.brand.name)}</strong>
+      <div class="helper" style="margin-top:2px;">Plafond autorisé pour ce client : ${a.brand.remiseMaxi}%.</div>
+      ${a.lines.map(x=>`<div class="helper" style="margin-top:2px;">${escapeHtml(x.line.reference||stripHtml(x.line.designation||'')||'Ligne sans référence')} : remise appliquée <strong>${x.pct.toFixed(2)}%</strong> (plafond ${x.max}%).</div>`).join('')}
+    </div>`).join('');
+}
+
 /* ---- Alerte franco dans le devis ---- */
 function francoNormalize(s){ return (s||'').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''); }
 function francoRuleForLine(brand, line){
@@ -11984,6 +12028,7 @@ function devisLinesEditorHtml(){
       </div>
       <button type="button" class="btn btn-sm btn-ghost" style="margin-top:6px;" onclick="resetColumnPrefs('devisLines')">↺ Réinitialiser la largeur des colonnes</button>
       ${devisFrancoAlertHtml()}
+      ${devisRemiseMaxiAlertHtml()}
       ${draft.lines.length===0?'<div class="helper" style="padding:10px 0;">Utilisez la recherche ci-dessus pour ajouter des références depuis vos tarifs.</div>':''}
 
       <div class="section-title"><span class="section-title-pill">Remises et marge uniformes</span> <span class="helper" style="display:inline;">(la remise ignore les lignes avec un prix net client ; la marge s'applique à toutes les lignes — puis ajustables ligne par ligne si besoin)</span></div>
@@ -12276,6 +12321,9 @@ function devisLinesRowsHtml(){
       </tr>`;
     }
     const m = lineMargin(l);
+    const rmInfo = lineRemiseMaxiInfo(l);
+    const rmStyle = rmInfo && rmInfo.exceeded ? 'border:1.5px solid var(--danger);background:rgba(179,57,44,.08);' : '';
+    const rmTitle = rmInfo && rmInfo.exceeded ? `Remise appliquée ${rmInfo.pct.toFixed(2)} % — dépasse le plafond de ${rmInfo.max} % autorisé pour ${escapeHtml(rmInfo.brand.name)}` : '';
     const netOnDistri = l.prixNetApplied && l.prixNetTarget==='distri';
     const netOnClient = l.prixNetApplied && l.prixNetTarget==='client';
     // Si une marge cible a été fixée (ligne par ligne ou via l'application uniforme) et que ni le prix
@@ -12297,9 +12345,9 @@ function devisLinesRowsHtml(){
       <td><input type="text" value="${escapeHtml(l.commentInterne||'')}" placeholder="Commentaire interne…" title="N'apparaît jamais sur le PDF ni l'Excel — usage interne uniquement" style="font-size:12px;" onchange="draft.lines[${i}].commentInterne=this.value; proposeSaveCommentInterneToTarif(${i});"></td>
       <td><input type="number" data-nfmt="1" min="0" step="1" value="${l.qty}" style="font-weight:700;text-align:center;" onchange="devisLineSetQty(${i}, this.value)"></td>
       <td><input type="number" data-nfmt="1" min="0" step="0.01" value="${l.prixUnitaire?l.prixUnitaire:''}" placeholder="0" onchange="draft.lines[${i}].prixUnitaire=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
-      <td><input type="number" min="0" max="100" step="0.01" value="${l.remisePct1?l.remisePct1:''}" placeholder="0" onchange="draft.lines[${i}].remisePct1=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
-      <td><input type="number" min="0" max="100" step="0.01" value="${l.remisePct2?l.remisePct2:''}" placeholder="0" onchange="draft.lines[${i}].remisePct2=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
-      <td><input type="number" min="0" max="100" step="0.01" value="${l.remisePct3?l.remisePct3:''}" placeholder="0" onchange="draft.lines[${i}].remisePct3=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
+      <td><input type="number" min="0" max="100" step="0.01" value="${l.remisePct1?l.remisePct1:''}" placeholder="0" style="${rmStyle}" title="${rmTitle}" onchange="draft.lines[${i}].remisePct1=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
+      <td><input type="number" min="0" max="100" step="0.01" value="${l.remisePct2?l.remisePct2:''}" placeholder="0" style="${rmStyle}" title="${rmTitle}" onchange="draft.lines[${i}].remisePct2=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
+      <td><input type="number" min="0" max="100" step="0.01" value="${l.remisePct3?l.remisePct3:''}" placeholder="0" style="${rmStyle}" title="${rmTitle}" onchange="draft.lines[${i}].remisePct3=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
       <td><input type="number" data-nfmt="1" min="0" step="0.01" value="${(+lineDistribUnit(l))?(+lineDistribUnit(l)).toFixed(2):''}" placeholder="0.00" style="font-weight:600;${netOnDistri?'color:var(--info, #2F6FBD);font-weight:700;':(l.distribManuallySet?'color:var(--ink);font-weight:700;':'color:var(--ink-soft);')}" title="${netOnDistri?'Prix repris de la liste de prix nets du client (modifiable ici si besoin)':(l.distribManuallySet?'Prix d\'achat modifié manuellement — Remise 1 recalculée en conséquence':'Calculé à partir du PU Tarif et des remises — modifiable directement si besoin')}" onchange="devisLineSetDistrib(${i}, this.value)"></td>
       <td><input type="number" step="0.01" value="${Math.abs(displayMarge)<0.005?'':(+displayMarge).toFixed(2)}" placeholder="0" title="${l.margeTarget!=null?'Marge cible demandée — peut différer de quelques centièmes du calcul réel après arrondi du Prix de vente conseillé HT à la centime.':''}" style="color:${displayMarge>=0?'var(--success)':'var(--danger)'};font-weight:800;font-size:12.5px;text-align:center;background:${displayMarge>=0?'rgba(63,138,123,.12)':'rgba(179,57,44,.1)'};border:1.5px solid ${displayMarge>=0?'var(--success)':'var(--danger)'};border-radius:6px;" onchange="devisLineSetMarge(${i}, this.value)"></td>
       <td><input type="number" data-nfmt="1" min="0" step="0.01" value="${l.prixClient?l.prixClient:''}" placeholder="0" style="font-weight:600;${(netOnClient||l.prixClientAuto)?'color:var(--info, #2F6FBD);font-weight:700;':''}" title="${l.prixClientAuto?`Prix net de l'installateur${l.prixClientListe?' — liste « '+escapeHtml(l.prixClientListe)+' »':''}`:(netOnClient?'Prix repris de la liste de prix nets du client':'')}" onchange="devisLineSetClient(${i}, this.value)"></td>
@@ -14053,7 +14101,7 @@ function renderSendDevisAttachmentsListBody(){
   if(!list.length) return `<div class="helper">Aucune pièce jointe${ui.sendDevisAttachmentsLoading?' (préparation en cours…)':''}.</div>`;
   return list.map((a,i)=>`
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;margin-bottom:5px;background:var(--surface-2);">
-      <div style="display:flex;align-items:center;gap:8px;min-width:0;cursor:pointer;" title="Ouvrir ${escapeHtml(a.name)}" onclick="openSendDevisAttachment(${i})">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;cursor:pointer;" title="Aperçu de ${escapeHtml(a.name)}" onclick="previewSendDevisAttachment(${i})">
         <span>📎</span>
         <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:300px;text-decoration:underline;">${escapeHtml(a.name)}</span>
         <span class="helper" style="white-space:nowrap;">${fmtFileSize(base64Size(a.base64))}${a.label?' · '+escapeHtml(a.label):''}</span>
@@ -14066,27 +14114,125 @@ function refreshSendDevisAttachmentsList(){
   const body = document.getElementById('sendmail_attachments_body');
   if(body) body.innerHTML = renderSendDevisAttachmentsListBody();
 }
-function openSendDevisAttachment(idx){
+function base64ToUint8Array(b64){
+  const byteChars = atob(b64);
+  const bytes = new Uint8Array(byteChars.length);
+  for(let i=0;i<byteChars.length;i++){ bytes[i] = byteChars.charCodeAt(i); }
+  return bytes;
+}
+function downloadSendDevisAttachment(idx){
   const a = (ui.sendDevisAttachments||[])[idx];
   if(!a) return;
+  const blob = new Blob([base64ToUint8Array(a.base64)], {type:a.contentType||'application/octet-stream'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url; link.download = a.name||'piece-jointe';
+  document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 30000);
+}
+// Aperçu (sans téléchargement) d'une pièce jointe de la fenêtre d'envoi de devis : rendu en overlay,
+// par-dessus la fenêtre d'envoi déjà ouverte, sans la fermer ni perdre sa saisie en cours.
+function ensurePdfJsWorker(){
+  if(typeof pdfjsLib==='undefined') return false;
+  if(!pdfjsLib.GlobalWorkerOptions.workerSrc){
+    const src = document.getElementById('pdfWorkerSource');
+    if(!src) return false;
+    pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([src.textContent], {type:'text/javascript'}));
+  }
+  return true;
+}
+async function previewSendDevisAttachment(idx){
+  const a = (ui.sendDevisAttachments||[])[idx];
+  if(!a) return;
+  const ct = a.contentType||'';
+  const isPdf = ct==='application/pdf' || /\.pdf$/i.test(a.name||'');
+  const isXlsx = /spreadsheetml/.test(ct) || /\.xlsx$/i.test(a.name||'');
+  const isImage = ct.startsWith('image/');
+  if(!isPdf && !isXlsx && !isImage){
+    showToast("Aperçu non disponible pour ce type de fichier — téléchargement à la place.");
+    downloadSendDevisAttachment(idx);
+    return;
+  }
+  const overlay = openAttachmentPreviewOverlay(a.name);
+  const body = overlay.querySelector('.attachment-preview-body');
   try{
-    const byteChars = atob(a.base64);
-    const byteNumbers = new Array(byteChars.length);
-    for(let i=0;i<byteChars.length;i++){ byteNumbers[i] = byteChars.charCodeAt(i); }
-    const blob = new Blob([new Uint8Array(byteNumbers)], {type:a.contentType||'application/octet-stream'});
-    const url = URL.createObjectURL(blob);
-    const w = window.open(url, '_blank');
-    if(!w){
-      // Fenêtre bloquée par le navigateur : on télécharge le fichier à la place.
-      const link = document.createElement('a');
-      link.href = url; link.download = a.name||'piece-jointe';
-      document.body.appendChild(link); link.click(); link.remove();
+    if(isPdf){
+      if(!ensurePdfJsWorker()) throw new Error("La lecture de PDF n'a pas pu se charger.");
+      const pdf = await pdfjsLib.getDocument({data:base64ToUint8Array(a.base64)}).promise;
+      body.innerHTML = '';
+      body.style.cssText = 'padding:16px;overflow:auto;height:100%;background:#58595c;text-align:center;';
+      for(let p=1; p<=pdf.numPages; p++){
+        const page = await pdf.getPage(p);
+        const viewport = page.getViewport({scale:1.4});
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width; canvas.height = viewport.height;
+        canvas.style.cssText = 'display:block;margin:0 auto 16px;box-shadow:0 2px 14px rgba(0,0,0,.35);background:#fff;max-width:100%;height:auto;';
+        body.appendChild(canvas);
+        await page.render({canvasContext:canvas.getContext('2d'), viewport}).promise;
+      }
+    } else if(isXlsx){
+      body.style.cssText = 'padding:16px;overflow:auto;height:100%;background:#fff;';
+      body.innerHTML = await renderXlsxPreviewHtml(a.base64);
+    } else if(isImage){
+      const blob = new Blob([base64ToUint8Array(a.base64)], {type:ct});
+      const url = URL.createObjectURL(blob);
+      overlay._revokeUrl = url;
+      body.style.cssText = 'display:flex;align-items:center;justify-content:center;height:100%;background:#2b2b2b;';
+      body.innerHTML = `<img src="${url}" style="max-width:100%;max-height:100%;object-fit:contain;">`;
     }
-    setTimeout(()=>URL.revokeObjectURL(url), 30000);
   }catch(e){
     console.error(e);
-    showToast("Impossible d'ouvrir cette pièce jointe.");
+    body.innerHTML = `<div class="helper" style="padding:16px;color:#b33;">Aperçu impossible : ${escapeHtml(e.message||String(e))}</div>`;
   }
+}
+async function renderXlsxPreviewHtml(base64){
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(base64ToUint8Array(base64).buffer);
+  const ws = wb.worksheets[0];
+  let html = '<table style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:13px;">';
+  ws.eachRow({includeEmpty:true}, (row)=>{
+    html += '<tr>';
+    row.eachCell({includeEmpty:true}, (cell)=>{
+      const fillArgb = cell.fill && cell.fill.fgColor ? cell.fill.fgColor.argb : null;
+      const fill = fillArgb ? '#'+fillArgb.slice(2) : '';
+      const bold = !!(cell.font && cell.font.bold);
+      let val = cell.value;
+      if(val && typeof val==='object' && val.richText) val = val.richText.map(r=>r.text).join('');
+      if(val==null) val = '';
+      const align = cell.alignment && cell.alignment.horizontal ? cell.alignment.horizontal : (typeof val==='number' ? 'right' : 'left');
+      html += `<td style="border:1px solid #ccc;padding:4px 10px;white-space:nowrap;${fill?`background:${fill};`:''}${bold?'font-weight:700;':''}text-align:${align};">${escapeHtml(String(val))}</td>`;
+    });
+    html += '</tr>';
+  });
+  html += '</table>';
+  return html;
+}
+function openAttachmentPreviewOverlay(title){
+  closeAttachmentPreviewOverlay();
+  const overlay = document.createElement('div');
+  overlay.id = 'attachmentPreviewOverlay';
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(20,26,24,.65);z-index:10000;display:flex;flex-direction:column;';
+  overlay.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--line);flex:0 0 auto;">
+      <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(title||'')}</strong>
+      <button type="button" class="close-x" onclick="closeAttachmentPreviewOverlay()">✕</button>
+    </div>
+    <div class="attachment-preview-body" style="flex:1 1 auto;overflow:auto;display:flex;align-items:center;justify-content:center;">
+      <div class="helper">Chargement de l'aperçu…</div>
+    </div>
+  `;
+  overlay.addEventListener('mousedown', (e)=>{ if(e.target===overlay) closeAttachmentPreviewOverlay(); });
+  document.body.appendChild(overlay);
+  document.addEventListener('keydown', attachmentPreviewEscHandler);
+  return overlay;
+}
+function attachmentPreviewEscHandler(e){ if(e.key==='Escape') closeAttachmentPreviewOverlay(); }
+function closeAttachmentPreviewOverlay(){
+  const el = document.getElementById('attachmentPreviewOverlay');
+  if(!el) return;
+  if(el._revokeUrl){ try{ URL.revokeObjectURL(el._revokeUrl); }catch(e){} }
+  el.remove();
+  document.removeEventListener('keydown', attachmentPreviewEscHandler);
 }
 function sendDevisAttachmentsDragOver(e){
   e.preventDefault(); e.stopPropagation();
