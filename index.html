@@ -10878,8 +10878,8 @@ function pdfLinePricing(vals, tarifFallback){
   }
   return out;
 }
-devisFormTab = 'entete';
 function openImportedDevisReview(parsed, filename){
+  devisFormTab = 'entete';
   draft = {
     id: uid(),
     number: parsed.number || previewNextDevisNumber(parsed.type||'Devis'),
@@ -11069,6 +11069,7 @@ function viewDevisAttachment(){
   setTimeout(()=>URL.revokeObjectURL(url), 60000);
 }
 function openDevisTemplateForm(id){
+  devisFormTab = 'entete';
   const existing = id ? state.devisTemplates.find(x=>x.id===id) : null;
   draft = existing ? JSON.parse(JSON.stringify(existing)) : {
     id: uid(),
@@ -11117,8 +11118,8 @@ function deleteDevisTemplate(id){
   render();
   showToast('Modèle déplacé dans la Corbeille.');
 }
-devisFormTab = 'entete';
 function duplicateTemplateToDevis(id){
+  devisFormTab = 'entete';
   const tpl = state.devisTemplates.find(x=>x.id===id);
   if(!tpl) return;
   if(state.clients.length===0){ showToast('Ajoutez d\'abord un client.'); return; }
@@ -11177,8 +11178,8 @@ function renderDevisTemplates(){
   `}
   `;
 }
-devisFormTab = 'entete';
 function openDevisForm(id, presetClientId){
+  devisFormTab = 'entete';
   modalNavLabel('openDevisForm', arguments);
   if(state.clients.length===0){ showToast('Ajoutez d\'abord un client.'); return; }
   const existing = id ? state.devis.find(x=>x.id===id) : null;
@@ -11795,11 +11796,9 @@ function lineEffectiveRemisePct(line){
   return (1 - (lineDistribUnit(line)/base)) * 100;
 }
 function lineRemiseMaxiInfo(line){
-  // Renvoie les infos de plafond de remise pour cette ligne (fournisseur + client concernés), ou null
-  // si aucun plafond n'est configuré ou que ce client n'y est pas soumis.
-  if(!line || !line.brandId || !draft || !draft.clientId) return null;
-  const client = state.clients.find(x=>x.id===draft.clientId);
-  if(!client || !(client.remiseMaxiBrandIds||[]).includes(line.brandId)) return null;
+  // Renvoie les infos de plafond de remise pour cette ligne (fournisseur concerné), ou null si aucun
+  // plafond n'est configuré pour ce fournisseur. Le plafond s'applique à tous les clients.
+  if(!line || !line.brandId) return null;
   const brand = state.brands.find(x=>x.id===line.brandId);
   if(!brand || !(brand.remiseMaxi>0)) return null;
   const pct = lineEffectiveRemisePct(line);
