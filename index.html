@@ -13714,21 +13714,13 @@ async function fetchOutlookCalendarEvents(startIso, endIso){
   const data = await resp.json();
   return data.value||[];
 }
-async function sendMailViaGraph(accessToken, {toEmails, ccEmails, subject, body, isHtml, attachmentName, attachmentBase64, extraAttachments}){
-  const attachments = [{
+async function sendMailViaGraph(accessToken, {toEmails, ccEmails, subject, body, isHtml, attachments: attachmentsIn}){
+  const attachments = (attachmentsIn||[]).map(a=>({
     '@odata.type':'#microsoft.graph.fileAttachment',
-    name: attachmentName,
-    contentType:'application/pdf',
-    contentBytes: attachmentBase64
-  }];
-  (extraAttachments||[]).forEach(a=>{
-    attachments.push({
-      '@odata.type':'#microsoft.graph.fileAttachment',
-      name: a.name,
-      contentType: a.contentType||'application/pdf',
-      contentBytes: a.base64
-    });
-  });
+    name: a.name,
+    contentType: a.contentType||'application/octet-stream',
+    contentBytes: a.base64
+  }));
   const message = {
     message:{
       subject,
@@ -13776,9 +13768,15 @@ function brandAttachmentsForDevis(d){
 }
 function buildDevisExcelWorkbook(d){
   const cols = d.pdfColumns || DEFAULT_PDF_COLUMNS;
+  // Mêmes colonnes, dans le même ordre et avec la même règle d'affichage que le PDF (voir exportDevisPdf)
+  // — y compris "Type" et "Délai", auparavant absentes du fichier Excel alors que visibles dans le PDF.
+  const hasTypeManuel = (d.lines||[]).some(l=>!l.isTitleLine && (l.typeManuel||'').trim());
+  const hasDelai = (d.lines||[]).some(l=>!l.isTitleLine && (l.delai||'').trim());
   const colDefs = [
+    {key:'typeManuel', head:'Type', show:hasTypeManuel, get:l=>l.typeManuel||''},
     {key:'ref', head:'Code Article', always:true, get:l=>l.reference||''},
     {key:'desig', head:'Désignation', get:l=>stripHtml(l.designation)||''},
+    {key:'delai', head:'Délai', show:hasDelai, get:l=>l.delai||''},
     {key:'qty', head:'Qté', get:l=>l.qty||0},
     {key:'puht', head:'PU Tarif HT', get:l=>+(l.prixUnitaire||0)},
     {key:'remise1', head:'Remise 1 (%)', get:l=>+(l.remisePct1||0)},
@@ -13788,7 +13786,7 @@ function buildDevisExcelWorkbook(d){
     {key:'marge', head:'Marge (%)', get:l=>{const m=lineMargin(l); return (l.prixClient && Math.abs(m.pct)>=0.005) ? +m.pct.toFixed(2) : '';}},
     {key:'puclient', head:'Prix de vente conseillé HT', get:l=>l.prixClient?+l.prixClient:''},
     {key:'totalht', head:'Total HT', get:l=>+(lineTotalHT(l, d.destinataire)||0)},
-  ].filter(c=>c.always || cols[c.key]);
+  ].filter(c=>c.always || c.show || cols[c.key]);
   const c = state.clients.find(x=>x.id===d.clientId);
   const aoaHead = [
     ['N° '+(d.type||'Devis'), d.number||''],
@@ -13888,6 +13886,12 @@ function openSendDevisModal(id){
       `:`
       <div class="helper" style="margin-bottom:14px;">Aucune signature n'est ajoutée automatiquement — laissez ce champ tel quel pour que la signature configurée dans votre messagerie (Outlook) s'applique.</div>
       `}
+      <div class="field">
+        <label>Pièces jointes <span class="helper" style="display:inline;">(retirez-en avec ✕, ou déposez les vôtres)</span></label>
+        <div id="sendmail_attachments_body"><div class="helper">Préparation des pièces jointes (PDF, Excel…)…</div></div>
+        <input type="file" id="sendmail_addfile_input" multiple style="display:none" onchange="addSendDevisAttachmentFiles(this.files)">
+        <button type="button" class="btn btn-sm btn-ghost" style="margin-top:6px;" onclick="document.getElementById('sendmail_addfile_input').click()">📎 Déposer un fichier</button>
+      </div>
     </div>
     <div class="modal-foot">
       <button class="btn" onclick="closeModal()">Annuler</button>
@@ -13899,6 +13903,94 @@ function openSendDevisModal(id){
       }
     </div>
   `);
+  // Préparation asynchrone des pièces jointes par défaut (PDF, Excel, pièces jointes fournisseur) :
+  // affichées dès qu'elles sont prêtes, dans une liste éditable (voir renderSendDevisAttachmentsListBody).
+  ui.sendDevisAttachments = [];
+  ui.sendDevisAttachmentsForId = d.id;
+  ui.sendDevisAttachmentsLoading = true;
+  (async()=>{
+    try{
+      const list = await buildDefaultDevisAttachments(d);
+      if(ui.sendDevisAttachmentsForId !== d.id) return; // la fenêtre a changé/été fermée entre-temps
+      ui.sendDevisAttachments = list;
+      ui.sendDevisAttachmentsLoading = false;
+      refreshSendDevisAttachmentsList();
+    }catch(e){
+      console.error(e);
+      if(ui.sendDevisAttachmentsForId !== d.id) return;
+      ui.sendDevisAttachmentsLoading = false;
+      const body = document.getElementById('sendmail_attachments_body');
+      if(body) body.innerHTML = `<div class="helper" style="color:#b33;">Échec de préparation des pièces jointes : ${escapeHtml(e.message||String(e))}</div>`;
+    }
+  })();
+}
+/* Construit la liste par défaut des pièces jointes d'un devis (PDF, Excel, pièces jointes fournisseur) —
+   affichée et modifiable (ajout/suppression) dans la fenêtre d'envoi, puis reprise telle quelle par tous
+   les modes d'envoi (Outlook connecté, .eml, "Ouvrir sur Outlook", brouillon simple). */
+async function buildDefaultDevisAttachments(d){
+  const pdf = await exportDevisPdf(d.id, 'base64');
+  if(!pdf) throw new Error('Impossible de générer le PDF du devis.');
+  const xlsxFilename = `${d.number||'devis'}.xlsx`;
+  const xlsxBase64 = devisExcelBase64(d);
+  const list = [
+    { id:'pdf', kind:'pdf', name: pdf.filename, contentType:'application/pdf', base64: pdf.base64, label:'Devis (PDF)' },
+    { id:'xlsx', kind:'xlsx', name: xlsxFilename, contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: xlsxBase64, label:'Devis (Excel)' },
+  ];
+  brandAttachmentsForDevis(d).forEach((b,i)=>{
+    list.push({ id:'brand_'+i, kind:'brand', name: b.pieceJointeMail.name, contentType: b.pieceJointeMail.type||'application/octet-stream', base64: dataUrlToBase64(b.pieceJointeMail.dataUrl), label: brandName(b.id)||'Fournisseur' });
+  });
+  return list;
+}
+function base64Size(b64){
+  const s = String(b64||'').replace(/[^A-Za-z0-9+/=]/g,'');
+  const padding = s.endsWith('==') ? 2 : (s.endsWith('=') ? 1 : 0);
+  return Math.max(0, Math.floor(s.length*3/4) - padding);
+}
+function fmtFileSize(bytes){
+  if(!bytes) return '0 Ko';
+  if(bytes<1024) return bytes+' o';
+  if(bytes<1024*1024) return Math.round(bytes/1024)+' Ko';
+  return (bytes/1024/1024).toFixed(1).replace('.',',')+' Mo';
+}
+function renderSendDevisAttachmentsListBody(){
+  const list = ui.sendDevisAttachments||[];
+  if(!list.length) return `<div class="helper">Aucune pièce jointe${ui.sendDevisAttachmentsLoading?' (préparation en cours…)':''}.</div>`;
+  return list.map((a,i)=>`
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;margin-bottom:5px;background:var(--surface-2);">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+        <span>📎</span>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:300px;" title="${escapeHtml(a.name)}">${escapeHtml(a.name)}</span>
+        <span class="helper" style="white-space:nowrap;">${fmtFileSize(base64Size(a.base64))}${a.label?' · '+escapeHtml(a.label):''}</span>
+      </div>
+      <button type="button" class="btn btn-sm btn-ghost btn-danger" title="Retirer cette pièce jointe" onclick="removeSendDevisAttachment(${i})">✕</button>
+    </div>
+  `).join('');
+}
+function refreshSendDevisAttachmentsList(){
+  const body = document.getElementById('sendmail_attachments_body');
+  if(body) body.innerHTML = renderSendDevisAttachmentsListBody();
+}
+function removeSendDevisAttachment(idx){
+  ui.sendDevisAttachments.splice(idx,1);
+  refreshSendDevisAttachmentsList();
+}
+function addSendDevisAttachmentFiles(fileList){
+  const files = Array.from(fileList||[]);
+  if(!files.length) return;
+  Promise.all(files.map(file=>new Promise(resolve=>{
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      const base64 = String(reader.result).split(',')[1]||'';
+      resolve({ id:'custom_'+Date.now()+'_'+Math.random().toString(36).slice(2,6), kind:'custom', name:file.name, contentType:file.type||'application/octet-stream', base64, label:'Ajouté manuellement' });
+    };
+    reader.onerror = ()=>resolve(null);
+    reader.readAsDataURL(file);
+  }))).then(results=>{
+    results.filter(Boolean).forEach(r=>{ ui.sendDevisAttachments = ui.sendDevisAttachments||[]; ui.sendDevisAttachments.push(r); });
+    refreshSendDevisAttachmentsList();
+    const input = document.getElementById('sendmail_addfile_input');
+    if(input) input.value = '';
+  });
 }
 function escapeHtmlBody(s){
   return escapeHtml(s).replace(/\n/g, '<br>');
@@ -13913,34 +14005,17 @@ function markDevisSent(id){
   persist('devis');
 }
 async function confirmSendDevisMail(id, soleBrandId){
-  const toRaw = document.getElementById('sendmail_to').value.trim();
-  if(!toRaw){ showToast('Renseignez au moins un destinataire.'); return; }
-  const toEmails = toRaw.split(/[,;]/).map(e=>e.trim()).filter(Boolean);
-  const ccRaw = (document.getElementById('sendmail_cc')||{}).value||'';
-  const ccEmails = ccRaw.split(/[,;]/).map(e=>e.trim()).filter(Boolean);
-  const subject = document.getElementById('sendmail_subject').value.trim();
-  const plainBody = document.getElementById('sendmail_body').value;
-  const soleBrand = soleBrandId ? state.brands.find(b=>b.id===soleBrandId) : null;
-  const hasCustomSignature = soleBrand && (soleBrand.emailSignatureHtml||'').trim();
-  const htmlBody = escapeHtmlBody(plainBody) + (hasCustomSignature ? '<br><br>'+soleBrand.emailSignatureHtml : '');
   const btn = document.getElementById('sendmail_btn');
   if(btn){ btn.disabled = true; btn.textContent = 'Envoi en cours…'; }
   try{
     const token = await getOutlookAccessToken();
-    const d = state.devis.find(x=>x.id===id) || (draft && draft.id===id ? draft : null);
-    const pdf = await exportDevisPdf(id, 'base64');
-    if(!pdf) throw new Error('Impossible de générer le PDF du devis.');
-    const xlsxFilename = `${(d&&d.number)||'devis'}.xlsx`;
-    const xlsxBase64 = devisExcelBase64(d);
-    const extraAttachments = [{ name: xlsxFilename, contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: xlsxBase64 }];
-    brandAttachmentsForDevis(d).forEach(b=>{
-      extraAttachments.push({ name: b.pieceJointeMail.name, contentType: b.pieceJointeMail.type||'application/octet-stream', base64: dataUrlToBase64(b.pieceJointeMail.dataUrl) });
-    });
-    await sendMailViaGraph(token, { toEmails, ccEmails, subject, body: htmlBody, isHtml:true, attachmentName: pdf.filename, attachmentBase64: pdf.base64, extraAttachments });
+    const parts = await prepareDevisEmlParts(id, soleBrandId);
+    await sendMailViaGraph(token, { toEmails: parts.toEmails, ccEmails: parts.ccEmails, subject: parts.subject, body: parts.htmlBody, isHtml:true, attachments: parts.attachments });
     markDevisSent(id);
     closeModal();
     render();
-    showToast('Devis envoyé par email via Outlook, avec le PDF, le fichier Excel et les pièces jointes du fournisseur — statut passé à "Envoyé".', 6000);
+    const n = parts.attachments.length;
+    showToast(`Devis envoyé par email via Outlook${n?`, avec ${n} pièce${n>1?'s':''} jointe${n>1?'s':''}`:''} — statut passé à "Envoyé".`, 6000);
   }catch(e){
     console.error(e);
     if(btn){ btn.disabled = false; btn.textContent = 'Envoyer'; }
@@ -13955,18 +14030,16 @@ async function confirmSendDevisMailFallbackSimple(id, signaturePlain){
   const btn = document.getElementById('sendmail_simple_btn');
   if(btn){ btn.disabled = true; btn.textContent = 'Préparation…'; }
   try{
-    const d = state.devis.find(x=>x.id===id) || (draft && draft.id===id ? draft : null);
-    await exportDevisPdf(id); // téléchargement classique du PDF (aucune configuration requise)
-    exportDevisExcel(d); // téléchargement du devis au format Excel, en plus du PDF
-    const attBrands = brandAttachmentsForDevis(d);
-    attBrands.forEach(b=>downloadDataUrl(b.pieceJointeMail.dataUrl, b.pieceJointeMail.name));
+    if(ui.sendDevisAttachmentsLoading) throw new Error('Patientez quelques instants : les pièces jointes sont encore en cours de préparation.');
+    const list = ui.sendDevisAttachments||[];
+    list.forEach(a=>downloadDataUrl(`data:${a.contentType};base64,${a.base64}`, a.name));
     const mailto = `mailto:${encodeURIComponent(toRaw)}?${ccRaw.trim()?`cc=${encodeURIComponent(ccRaw.trim())}&`:''}subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     window.location.href = mailto;
     markDevisSent(id);
     closeModal();
     render();
-    const fichierMsg = attBrands.length ? ` et ${attBrands.length} pièce${attBrands.length>1?'s':''} jointe${attBrands.length>1?'s':''} du fournisseur` : '';
-    showToast(`PDF et Excel téléchargés${fichierMsg}, statut passé à "Envoyé" — glissez les fichiers téléchargés dans le brouillon qui vient de s'ouvrir.`, 6500);
+    const n = list.length;
+    showToast(`${n} pièce${n>1?'s':''} jointe${n>1?'s':''} téléchargée${n>1?'s':''}, statut passé à "Envoyé" — glissez les fichiers téléchargés dans le brouillon qui vient de s'ouvrir.`, 6500);
   }catch(e){
     console.error(e);
     if(btn){ btn.disabled = false; btn.textContent = 'Brouillon simple sans pièce jointe'; }
@@ -14034,6 +14107,7 @@ function buildDevisEmlBlob(opts){
 async function prepareDevisEmlParts(id, soleBrandId){
   const toRaw = document.getElementById('sendmail_to').value.trim();
   if(!toRaw) throw new Error('Renseignez au moins un destinataire.');
+  if(ui.sendDevisAttachmentsLoading) throw new Error('Patientez quelques instants : les pièces jointes sont encore en cours de préparation.');
   const toEmails = toRaw.split(/[,;]/).map(e=>e.trim()).filter(Boolean);
   const ccRaw = (document.getElementById('sendmail_cc')||{}).value||'';
   const ccEmails = ccRaw.split(/[,;]/).map(e=>e.trim()).filter(Boolean);
@@ -14043,17 +14117,12 @@ async function prepareDevisEmlParts(id, soleBrandId){
   const hasCustomSignature = soleBrand && (soleBrand.emailSignatureHtml||'').trim();
   const htmlBody = escapeHtmlBody(plainBody) + (hasCustomSignature ? '<br><br>'+soleBrand.emailSignatureHtml : '');
   const d = state.devis.find(x=>x.id===id) || (draft && draft.id===id ? draft : null);
-  const pdf = await exportDevisPdf(id, 'base64');
-  if(!pdf) throw new Error('Impossible de générer le PDF du devis.');
-  const xlsxFilename = `${(d&&d.number)||'devis'}.xlsx`;
-  const xlsxBase64 = devisExcelBase64(d);
-  const attBrands = brandAttachmentsForDevis(d);
-  const attachments = [
-    { name: pdf.filename, contentType:'application/pdf', base64: pdf.base64 },
-    { name: xlsxFilename, contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', base64: xlsxBase64 },
-    ...attBrands.map(b=>({ name: b.pieceJointeMail.name, contentType: b.pieceJointeMail.type||'application/octet-stream', base64: dataUrlToBase64(b.pieceJointeMail.dataUrl) })),
-  ];
-  return { d, subject, toEmails, ccEmails, htmlBody, attachments, hasCustomSignature, attBrandsCount: attBrands.length };
+  // Les pièces jointes viennent de la liste affichée et modifiable dans la fenêtre d'envoi (voir
+  // buildDefaultDevisAttachments / ui.sendDevisAttachments) : ajouts et suppressions de l'utilisateur
+  // sont ainsi respectés par tous les modes d'envoi.
+  const list = ui.sendDevisAttachments||[];
+  const attachments = list.map(a=>({ name:a.name, contentType:a.contentType, base64:a.base64 }));
+  return { d, subject, toEmails, ccEmails, htmlBody, attachments, hasCustomSignature, attBrandsCount: list.filter(a=>a.kind==='brand').length };
 }
 /* Ouvre directement le brouillon complet (destinataires, objet, message, signature, PDF/Excel/pièces
    jointes) dans Outlook de bureau — sans passer par un fichier .eml à retrouver puis double-cliquer.
