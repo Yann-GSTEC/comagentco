@@ -1230,6 +1230,7 @@ let state = {
   prixNetListes: [],
   devis: [],
   devisTemplates: [],
+  taches: [],
   trash: [],
   users: [],
   activityLog: [],
@@ -2004,7 +2005,7 @@ async function loadAll(){
     console.error('Mode dossier uniquement : fichier de sauvegarde introuvable ou illisible');
   }
   try{
-    const keys = ['brands','clients','tarifs','listesPrixNets','prixNetListes','devis','devisTemplates','commerciaux','devisAttachments','trash','users','activityLog','settings','paramLists','commissions','caVva','dashboardLayout','rapportLayout'];
+    const keys = ['brands','clients','tarifs','listesPrixNets','prixNetListes','devis','devisTemplates','commerciaux','devisAttachments','trash','users','activityLog','settings','paramLists','commissions','caVva','dashboardLayout','rapportLayout','taches'];
     for(const k of keys){
       if(folderData && folderData[k]!==undefined){
         state[k] = folderData[k];
@@ -2050,7 +2051,7 @@ async function loadAll(){
     console.error('Erreur de chargement', e);
   }
   // Garde-fou : une table illisible ou de mauvaise forme (stockage plein / corrompu) ne doit jamais empêcher l'ouverture
-  ['brands','clients','tarifs','listesPrixNets','devis','devisTemplates','commerciaux'].forEach(k=>{
+  ['brands','clients','tarifs','listesPrixNets','devis','devisTemplates','commerciaux','taches'].forEach(k=>{
     if(!Array.isArray(state[k])){ console.error('Table invalide ignorée :', k); state[k] = []; }
     else if(state[k].some(x=>x===null || typeof x!=='object')) state[k] = state[k].filter(x=>x && typeof x==='object');
   });
@@ -2208,7 +2209,7 @@ async function enableFolderOnly(){
 async function disableFolderOnly(){
   folderOnly = false;
   await idbSet('folderOnly', false);
-  ['brands','clients','tarifs','listesPrixNets','prixNetListes','devis','devisTemplates','commerciaux','devisAttachments','trash','users','activityLog','settings','paramLists','commissions','caVva','dashboardLayout','rapportLayout'].forEach(k=>{ if(state[k]!==undefined) persist(k); });
+  ['brands','clients','tarifs','listesPrixNets','prixNetListes','devis','devisTemplates','commerciaux','devisAttachments','trash','users','activityLog','settings','paramLists','commissions','caVva','dashboardLayout','rapportLayout','taches'].forEach(k=>{ if(state[k]!==undefined) persist(k); });
   showToast("Mode « dossier uniquement » désactivé : le navigateur sert de nouveau de stockage en plus du dossier.");
   render();
 }
@@ -2888,7 +2889,7 @@ function restoreBackupFile(evt){
     try{ data = JSON.parse(e.target.result); }
     catch(err){ showToast('Fichier de sauvegarde illisible.'); return; }
     if(!confirm('Restaurer cette sauvegarde va remplacer toutes les données actuelles. Continuer ?')) return;
-    const allKeys = ['brands','clients','tarifs','listesPrixNets','prixNetListes','devis','devisTemplates','commerciaux','devisAttachments','trash','users','activityLog','settings','paramLists','commissions','caVva','dashboardLayout','rapportLayout'];
+    const allKeys = ['brands','clients','tarifs','listesPrixNets','prixNetListes','devis','devisTemplates','commerciaux','devisAttachments','trash','users','activityLog','settings','paramLists','commissions','caVva','dashboardLayout','rapportLayout','taches'];
     allKeys.forEach(k=>{
       if(data[k]!==undefined) state[k]=data[k];
     });
@@ -3040,6 +3041,7 @@ const NAV_ITEMS_DEFAULT = [
   {id:'rapport', label:'Rapport', ic:'▩'},
   {id:'tempsgains', label:'Temps/Gains clients', ic:'⏱'},
   {id:'suivirelances', label:'Suivi et relances', ic:'🔔'},
+  {id:'taches', label:'Tâches', ic:'✅'},
   {id:'commissions', label:'Commissions', ic:'%'},
   {id:'recherche', label:'Recherche', ic:'⌕'},
   {id:'perfClient', label:'Performance client', ic:'📈'},
@@ -3138,6 +3140,7 @@ function renderMain(){
     case 'rapport': return renderRapport();
     case 'tempsgains': return renderTempsGains();
     case 'suivirelances': return renderSuiviRelances();
+    case 'taches': return renderTaches();
     case 'commissions': return renderCommissions();
     case 'recherche': return renderRecherche();
     case 'perfClient': return renderPerfClient();
@@ -15896,11 +15899,11 @@ function clientLastVisitDate(c){
   const dates = (c.history||[]).map(h=>h.date).filter(Boolean).sort();
   return dates.length ? dates[dates.length-1] : null;
 }
-function renderSuiviRelances(){
+// Calcul partagé des 3 listes de "Suivi et relances" (utilisé par la page elle-même et par
+// les suggestions automatiques de tâches, pour ne jamais diverger des seuils affichés à l'écran).
+function computeSuiviRelances(){
   const relanceDevisJours = ui.relanceDevisJours||15;
   const relanceClientJours = ui.relanceClientJours||60;
-  const expanded = ui.suiviRelancesExpanded||null; // 'devis' | 'validite' | 'clients' | null
-
   // 1. Devis à relancer : envoyés, ni gagnés ni perdus, depuis plus de X jours, et dont l'État de
   // l'affaire fait partie de celles qui méritent une relance ("En cours", "À traiter", "Devis FR").
   const relanceEtatsAutorises = ['en cours','à traiter','devis fr'];
@@ -15932,6 +15935,13 @@ function renderSuiviRelances(){
   }).filter(r=>r.days==null || r.days>=relanceClientJours)
     .sort((a,b)=>(b.days==null?999999:b.days)-(a.days==null?999999:a.days));
 
+  return { devisARelancer, validiteExpiree, clientsNonVisites, relanceDateBasis };
+}
+function renderSuiviRelances(){
+  const expanded = ui.suiviRelancesExpanded||null; // 'devis' | 'validite' | 'clients' | null
+  const relanceDevisJours = ui.relanceDevisJours||15;
+  const relanceClientJours = ui.relanceClientJours||60;
+  const { devisARelancer, validiteExpiree, clientsNonVisites, relanceDateBasis } = computeSuiviRelances();
   const devisShown = expanded==='devis' ? devisARelancer : devisARelancer.slice(0,10);
   const validiteShown = expanded==='validite' ? validiteExpiree : validiteExpiree.slice(0,10);
   const clientsShown = expanded==='clients' ? clientsNonVisites : clientsNonVisites.slice(0,10);
@@ -15939,7 +15949,9 @@ function renderSuiviRelances(){
   const toggleCard = (key)=> `ui.suiviRelancesExpanded=(ui.suiviRelancesExpanded==='${key}'?null:'${key}'); render();`;
 
   return `
-  <div class="topbar"><div><h1>Suivi et relances</h1><div class="sub">Ce qui mérite votre attention : devis sans réponse, validités dépassées, clients délaissés — cliquez sur une carte pour voir le détail complet, sinon seules les 10 lignes les plus urgentes sont affichées.</div></div></div>
+  <div class="topbar"><div><h1>Suivi et relances</h1><div class="sub">Ce qui mérite votre attention : devis sans réponse, validités dépassées, clients délaissés — cliquez sur une carte pour voir le détail complet, sinon seules les 10 lignes les plus urgentes sont affichées.</div></div>
+    <button class="btn btn-brass" onclick="createSuggestedTachesForAll()">✅ Créer les tâches de relance manquantes</button>
+  </div>
 
   <div class="grid grid-4" style="margin-bottom:24px;">
     <div class="card kpi" style="cursor:pointer;${expanded==='devis'?'box-shadow:0 0 0 2px var(--accent) inset;':''}" onclick="${toggleCard('devis')}"><div class="label">Devis à relancer</div><div class="value num" style="color:${devisARelancer.length?'var(--danger)':'inherit'};">${devisARelancer.length}</div></div>
@@ -15976,7 +15988,7 @@ function renderSuiviRelances(){
               ${(state.paramLists.etatAffaires||[]).map(e=>`<option value="${escapeHtml(e.libelle)}" ${r.d.etatAffaire===e.libelle?'selected':''}>${escapeHtml(e.libelle)}</option>`).join('')}
             </select>
           </td>
-          <td onclick="event.stopPropagation();"><button class="btn btn-sm btn-brass" onclick="openDevisForm('${r.d.id}')">Relancer</button></td>
+          <td onclick="event.stopPropagation();" style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-sm btn-brass" onclick="openDevisForm('${r.d.id}')">Relancer</button>${tacheExistsForSource('relance-devis',r.d.id)?'<span class="helper" style="display:inline;">✓ tâche créée</span>':`<button class="btn btn-sm" onclick="quickCreateTacheRelanceDevis('${r.d.id}')">+ Tâche</button>`}</td>
         </tr>`;
       }).join('')}
     </tbody>
@@ -15987,7 +15999,7 @@ function renderSuiviRelances(){
   <div class="section-title">⏳ Validités expirées <span class="helper" style="display:inline;">— toujours "en cours" mais la date de validité est dépassée</span></div>
   ${validiteExpiree.length===0?emptyState('✅',"Aucune validité expirée","Tous vos devis en cours restent dans leur période de validité."):`
   <div class="card table-wrap" style="margin-bottom:6px;"><table>
-    <thead><tr><th>N°</th><th>Client</th><th>Objet</th><th>Validité expirée le</th><th>Jours de retard</th><th class="num">Total HT</th></tr></thead>
+    <thead><tr><th>N°</th><th>Client</th><th>Objet</th><th>Validité expirée le</th><th>Jours de retard</th><th class="num">Total HT</th><th></th></tr></thead>
     <tbody>
       ${validiteShown.map(r=>`
         <tr style="cursor:pointer;" onclick="openDevisForm('${r.d.id}')">
@@ -15997,6 +16009,7 @@ function renderSuiviRelances(){
           <td>${fmtDate(r.d.validUntil)}</td>
           <td style="font-weight:700;color:var(--danger);">${r.days} j</td>
           <td class="num" style="font-weight:600;">${fmtMoney(devisTotal(r.d).ht)}</td>
+          <td onclick="event.stopPropagation();">${tacheExistsForSource('validite-expiree',r.d.id)?'<span class="helper" style="display:inline;">✓ tâche créée</span>':`<button class="btn btn-sm" onclick="quickCreateTacheValiditeExpiree('${r.d.id}')">+ Tâche</button>`}</td>
         </tr>
       `).join('')}
     </tbody>
@@ -16012,13 +16025,14 @@ function renderSuiviRelances(){
   </div>
   ${clientsNonVisites.length===0?emptyState('✅',"Tous vos clients ont été vus récemment","Aucun client ne dépasse le seuil choisi."):`
   <div class="card table-wrap"><table>
-    <thead><tr><th>Client</th><th>Dernière visite</th><th>Jours écoulés</th></tr></thead>
+    <thead><tr><th>Client</th><th>Dernière visite</th><th>Jours écoulés</th><th></th></tr></thead>
     <tbody>
       ${clientsShown.map(r=>`
         <tr style="cursor:pointer;" onclick="openClientSuiviOnlyModal('${r.c.id}')">
           <td style="font-weight:600;">${escapeHtml(clientDisplayName(r.c))}</td>
           <td>${r.last?fmtDate(r.last):'Jamais visité'}</td>
           <td style="font-weight:700;color:${r.days==null?'var(--muted)':'#D9782D'};">${r.days==null?'—':r.days+' j'}</td>
+          <td onclick="event.stopPropagation();">${tacheExistsForSource('client-delaisse',r.c.id)?'<span class="helper" style="display:inline;">✓ tâche créée</span>':`<button class="btn btn-sm" onclick="quickCreateTacheClientDelaisse('${r.c.id}')">+ Tâche</button>`}</td>
         </tr>
       `).join('')}
     </tbody>
@@ -16026,6 +16040,394 @@ function renderSuiviRelances(){
   ${expanded!=='clients' && clientsNonVisites.length>10?`<div class="helper">${clientsNonVisites.length-10} de plus — cliquez sur la carte "Clients délaissés" ci-dessus pour tout voir.</div>`:''}
   `}
   `;
+}
+
+/* ============================= TÂCHES ============================= */
+// Module de tâches "autonome" (indépendant des anciennes cases à cocher par visite) : CRUD simple,
+// échéance, lien facultatif vers un client/devis, et origine ('relance-devis','validite-expiree',
+// 'client-delaisse','assistant','manuel') pour éviter de recréer deux fois la même suggestion.
+function muTaches(){
+  const all = state.taches||[];
+  if(!multiUserEnabled()) return all;
+  const cm = muScopeCommercialId();
+  if(!cm) return all;
+  const ids = muScopeData().ids;
+  const who = currentUserName();
+  return all.filter(t=> t.clientId ? ids.has(t.clientId) : (!who || t.createdBy===who));
+}
+function tacheClient(t){ return (t && t.clientId) ? state.clients.find(c=>c.id===t.clientId) : null; }
+function tacheDevis(t){ return (t && t.devisId) ? state.devis.find(d=>d.id===t.devisId) : null; }
+function tacheEcheanceInfo(t){
+  if(!t.echeance) return { days:null, label:'Sans échéance', overdue:false };
+  const days = daysSince(t.echeance); // positif = en retard, négatif = dans le futur, 0 = aujourd'hui
+  if(days==null) return { days:null, label:fmtDate(t.echeance), overdue:false };
+  if(days>0) return { days, label:`En retard de ${days} j`, overdue:true };
+  if(days===0) return { days, label:"Aujourd'hui", overdue:false, today:true };
+  return { days, label:`Dans ${-days} j`, overdue:false };
+}
+function tacheSourceLabel(source){
+  return { 'relance-devis':'relance devis', 'validite-expiree':'validité expirée', 'client-delaisse':'client délaissé', 'assistant':'assistant' }[source] || '';
+}
+function tacheExistsForSource(source, sourceId){
+  return (state.taches||[]).some(t=>t.source===source && t.sourceId===sourceId && t.statut!=='fait');
+}
+function addDaysISO(n){
+  const d = new Date(); d.setDate(d.getDate()+n);
+  return d.toISOString().slice(0,10);
+}
+function createTache(data){
+  const base = {
+    titre:'', notes:'', clientId:null, devisId:null,
+    echeance:'', statut:'a_faire',
+    source:null, sourceId:null,
+    createdAt: new Date().toISOString(),
+    createdBy: currentUserName()||'',
+    doneAt:null,
+  };
+  const t = Object.assign(base, data||{}, { id: (data && data.id) || uid() });
+  state.taches = state.taches||[];
+  state.taches.push(t);
+  persist('taches');
+  return t;
+}
+function tacheRelanceDevisData(d){
+  return { titre:`Relancer le devis ${d.number||''} — ${clientSocieteLabel(d.clientId)}`, clientId:d.clientId, devisId:d.id, echeance: addDaysISO(1), source:'relance-devis', sourceId:d.id };
+}
+function tacheValiditeExpireeData(d){
+  return { titre:`Renouveler la validité du devis ${d.number||''} — ${clientSocieteLabel(d.clientId)}`, clientId:d.clientId, devisId:d.id, echeance: addDaysISO(1), source:'validite-expiree', sourceId:d.id };
+}
+function tacheClientDelaisseData(c){
+  return { titre:`Reprendre contact avec ${clientDisplayName(c)}`, clientId:c.id, echeance: addDaysISO(3), source:'client-delaisse', sourceId:c.id };
+}
+function quickCreateTacheRelanceDevis(devisId){
+  const d = state.devis.find(x=>x.id===devisId); if(!d) return;
+  createTache(tacheRelanceDevisData(d));
+  showToast('Tâche de relance créée.'); render();
+}
+function quickCreateTacheValiditeExpiree(devisId){
+  const d = state.devis.find(x=>x.id===devisId); if(!d) return;
+  createTache(tacheValiditeExpireeData(d));
+  showToast('Tâche créée.'); render();
+}
+function quickCreateTacheClientDelaisse(clientId){
+  const c = state.clients.find(x=>x.id===clientId); if(!c) return;
+  createTache(tacheClientDelaisseData(c));
+  showToast('Tâche créée.'); render();
+}
+function createSuggestedTachesForAll(){
+  const { devisARelancer, validiteExpiree, clientsNonVisites } = computeSuiviRelances();
+  let n = 0;
+  devisARelancer.forEach(r=>{ if(!tacheExistsForSource('relance-devis', r.d.id)){ createTache(tacheRelanceDevisData(r.d)); n++; } });
+  validiteExpiree.forEach(r=>{ if(!tacheExistsForSource('validite-expiree', r.d.id)){ createTache(tacheValiditeExpireeData(r.d)); n++; } });
+  clientsNonVisites.forEach(r=>{ if(!tacheExistsForSource('client-delaisse', r.c.id)){ createTache(tacheClientDelaisseData(r.c)); n++; } });
+  showToast(n>0 ? `${n} tâche(s) de relance créée(s).` : 'Tout est déjà couvert par une tâche en cours.');
+  render();
+}
+function toggleTacheStatut(id){
+  const t = (state.taches||[]).find(x=>x.id===id);
+  if(!t) return;
+  t.statut = t.statut==='fait' ? 'a_faire' : 'fait';
+  t.doneAt = t.statut==='fait' ? new Date().toISOString() : null;
+  persist('taches');
+  render();
+}
+function deleteTache(id){
+  if(!confirm('Supprimer cette tâche ?')) return;
+  state.taches = (state.taches||[]).filter(x=>x.id!==id);
+  persist('taches');
+  closeModal();
+  render();
+}
+let tacheDraft = null;
+function openTacheForm(id){
+  const t = id ? (state.taches||[]).find(x=>x.id===id) : null;
+  tacheDraft = t ? Object.assign({}, t) : { id:null, titre:'', notes:'', clientId:null, devisId:null, echeance: addDaysISO(1), statut:'a_faire' };
+  openModal(tacheFormHtml());
+}
+function refreshTacheModal(){
+  const box = document.getElementById('modalBox');
+  if(!box) return;
+  box.innerHTML = tacheFormHtml();
+}
+function setTacheClient(id){
+  tacheDraft.clientId = id || null;
+  tacheDraft.devisId = null;
+  refreshTacheModal();
+}
+function tacheFormHtml(){
+  const t = tacheDraft;
+  const client = t.clientId ? state.clients.find(c=>c.id===t.clientId) : null;
+  const devisOptions = client ? state.devis.filter(d=>d.clientId===client.id).sort((a,b)=>(b.date||'').localeCompare(a.date||'')) : [];
+  return `
+  <div class="modal-head"><h2>${t.id?'Modifier la tâche':'Nouvelle tâche'}</h2><button class="modal-close" onclick="closeModal()">✕</button></div>
+  <div class="modal-body">
+    <label>Titre</label>
+    <input id="tf_titre" value="${escapeHtml(t.titre||'')}" placeholder="Ex. Relancer M. Dupont" oninput="tacheDraft.titre=this.value;">
+    <div class="grid grid-2" style="margin-top:10px;">
+      <div>
+        <label>Échéance</label>
+        <input type="date" id="tf_echeance" value="${t.echeance||''}" onchange="tacheDraft.echeance=this.value;">
+      </div>
+      <div>
+        <label>Statut</label>
+        <select id="tf_statut" onchange="tacheDraft.statut=this.value;">
+          <option value="a_faire" ${t.statut!=='fait'?'selected':''}>À faire</option>
+          <option value="fait" ${t.statut==='fait'?'selected':''}>Fait</option>
+        </select>
+      </div>
+    </div>
+    <div style="margin-top:10px;position:relative;">
+      <label>Client (facultatif)</label>
+      <input id="tf_client_q" placeholder="Rechercher un client…" value="${client?escapeHtml(clientDisplayName(client)):''}"
+        oninput="document.getElementById('tf_client_results').innerHTML=clientSearchResultsHtml(clientSearchRun(this.value,30),'setTacheClient');" onfocus="this.select();">
+      ${client?`<button class="btn btn-sm" style="margin-top:6px;" onclick="setTacheClient(null)">✕ Retirer le client</button>`:''}
+      <div id="tf_client_results"></div>
+    </div>
+    ${client?`
+    <div style="margin-top:10px;">
+      <label>Devis lié (facultatif)</label>
+      <select id="tf_devisId" onchange="tacheDraft.devisId=this.value||null;">
+        <option value="">—</option>
+        ${devisOptions.map(d=>`<option value="${d.id}" ${t.devisId===d.id?'selected':''}>${escapeHtml(d.number||'')} — ${fmtDate(d.date)}</option>`).join('')}
+      </select>
+    </div>`:''}
+    <div style="margin-top:10px;">
+      <label>Notes</label>
+      <textarea id="tf_notes" rows="3" oninput="tacheDraft.notes=this.value;">${escapeHtml(t.notes||'')}</textarea>
+    </div>
+  </div>
+  <div class="modal-foot" style="display:flex;justify-content:space-between;">
+    <div>${t.id?`<button class="btn btn-danger" onclick="deleteTache('${t.id}')">Supprimer</button>`:''}</div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn" onclick="closeModal()">Annuler</button>
+      <button class="btn btn-primary" onclick="saveTacheForm()">Enregistrer</button>
+    </div>
+  </div>
+  `;
+}
+function saveTacheForm(){
+  const t = tacheDraft;
+  if(!t || !t.titre || !t.titre.trim()){ showToast('Merci de saisir un titre.'); return; }
+  if(t.id && (state.taches||[]).some(x=>x.id===t.id)){
+    const idx = state.taches.findIndex(x=>x.id===t.id);
+    const prev = state.taches[idx];
+    state.taches[idx] = Object.assign({}, prev, t, { doneAt: t.statut==='fait' ? (prev.doneAt||new Date().toISOString()) : null });
+    persist('taches');
+  } else {
+    createTache(t);
+  }
+  closeModal();
+  showToast('Tâche enregistrée.');
+  render();
+}
+function renderTaches(){
+  const filter = ui.tachesFilter||'actives'; // 'actives' | 'retard' | 'faites' | 'toutes'
+  const all = muTaches().slice().sort((a,b)=>{
+    if((a.statut==='fait') !== (b.statut==='fait')) return a.statut==='fait' ? 1 : -1;
+    const ea = a.echeance||'9999-99-99', eb = b.echeance||'9999-99-99';
+    return ea.localeCompare(eb);
+  });
+  const list = all.filter(t=>{
+    if(filter==='faites') return t.statut==='fait';
+    if(filter==='toutes') return true;
+    if(t.statut==='fait') return false;
+    if(filter==='retard') return tacheEcheanceInfo(t).overdue;
+    return true; // 'actives'
+  });
+  const nEnRetard = all.filter(t=>t.statut!=='fait' && tacheEcheanceInfo(t).overdue).length;
+  const nActives = all.filter(t=>t.statut!=='fait').length;
+  const nFaites = all.filter(t=>t.statut==='fait').length;
+  const tabBtn=(key,label,count)=>`<button class="btn btn-sm ${filter===key?'btn-primary':''}" onclick="ui.tachesFilter='${key}'; render();">${escapeHtml(label)}${count!=null?` (${count})`:''}</button>`;
+  return `
+  <div class="topbar"><div><h1>Tâches</h1><div class="sub">Vos tâches manuelles, celles créées depuis « Suivi et relances », et celles créées par l'assistant.</div></div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn" onclick="openAssistant()">💬 Assistant</button>
+      <button class="btn btn-brass" onclick="openTacheForm()">+ Nouvelle tâche</button>
+    </div>
+  </div>
+  <div class="grid grid-3" style="margin-bottom:20px;">
+    <div class="card kpi"><div class="label">À faire</div><div class="value num">${nActives}</div></div>
+    <div class="card kpi"><div class="label">En retard</div><div class="value num" style="color:${nEnRetard?'var(--danger)':'inherit'};">${nEnRetard}</div></div>
+    <div class="card kpi"><div class="label">Faites</div><div class="value num">${nFaites}</div></div>
+  </div>
+  <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;">
+    ${tabBtn('actives','À faire')}
+    ${tabBtn('retard','En retard', nEnRetard)}
+    ${tabBtn('faites','Faites')}
+    ${tabBtn('toutes','Toutes')}
+  </div>
+  ${list.length===0?emptyState('✅','Rien à faire ici',"Aucune tâche ne correspond à ce filtre."):`
+  <div class="card table-wrap"><table>
+    <thead><tr><th></th><th>Tâche</th><th>Client</th><th>Échéance</th><th></th></tr></thead>
+    <tbody>
+      ${list.map(t=>{
+        const info = tacheEcheanceInfo(t);
+        const c = tacheClient(t);
+        return `
+        <tr style="cursor:pointer;${t.statut==='fait'?'opacity:.55;':''}" onclick="openTacheForm('${t.id}')">
+          <td onclick="event.stopPropagation();"><input type="checkbox" ${t.statut==='fait'?'checked':''} onchange="toggleTacheStatut('${t.id}')"></td>
+          <td style="font-weight:600;${t.statut==='fait'?'text-decoration:line-through;':''}">${escapeHtml(t.titre)}${t.source?`<span class="helper" style="display:inline;"> · ${tacheSourceLabel(t.source)}</span>`:''}</td>
+          <td>${c?escapeHtml(clientDisplayName(c)):'—'}</td>
+          <td style="font-weight:600;color:${info.overdue?'var(--danger)':(info.today?'#D9782D':'inherit')};">${info.label}</td>
+          <td onclick="event.stopPropagation();"><button class="btn btn-sm" onclick="deleteTache('${t.id}')">🗑</button></td>
+        </tr>`;
+      }).join('')}
+    </tbody>
+  </table></div>
+  `}
+  `;
+}
+
+/* ================= ASSISTANT (local, basé sur des règles — pas d'appel IA payant) ================= */
+function openAssistant(){
+  ui.assistantInput = '';
+  ui.assistantResult = null;
+  openModal(assistantHtml());
+  setTimeout(()=>{ const i=document.getElementById('assistant_q'); if(i) i.focus(); }, 0);
+}
+function assistantHtml(){
+  const sugg = assistantSuggestions();
+  return `
+  <div class="modal-head"><h2>💬 Assistant ComAgentCo</h2><button class="modal-close" onclick="closeModal()">✕</button></div>
+  <div class="modal-body">
+    <div class="helper" style="margin-bottom:10px;">
+      Tapez une demande en français, par exemple : « relancer Dupont demain », « tâche appeler Martin vendredi »,
+      « compte rendu pour Durand SAS », « rechercher atole », « emailing ». Cet assistant reconnaît des formulations
+      simples par mots-clés — ce n'est pas une intelligence artificielle conversationnelle, afin d'éviter tout
+      coût ou clé d'API.
+    </div>
+    <div style="display:flex;gap:8px;">
+      <input id="assistant_q" style="flex:1;" placeholder="Que voulez-vous faire ?" value="${escapeHtml(ui.assistantInput||'')}"
+        onkeydown="if(event.key==='Enter'){ event.preventDefault(); runAssistantCommand(document.getElementById('assistant_q').value); }">
+      <button class="btn btn-primary" onclick="runAssistantCommand(document.getElementById('assistant_q').value)">Exécuter</button>
+    </div>
+    ${ui.assistantResult?`<div class="card" style="margin-top:14px;padding:14px;">${ui.assistantResult}</div>`:''}
+    ${sugg.length?`
+    <div class="section-title" style="margin-top:20px;">Suggestions automatiques</div>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      ${sugg.map(s=>`<div class="card" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <span>${s.label}</span>
+        <button class="btn btn-sm btn-brass" onclick="${s.action}">+ Créer la tâche</button>
+      </div>`).join('')}
+    </div>`:''}
+  </div>
+  <div class="modal-foot"><button class="btn" onclick="closeModal()">Fermer</button></div>
+  `;
+}
+function assistantSuggestions(){
+  const { devisARelancer, validiteExpiree, clientsNonVisites } = computeSuiviRelances();
+  const out = [];
+  devisARelancer.slice(0,5).forEach(r=>{ if(!tacheExistsForSource('relance-devis', r.d.id)) out.push({ label:`Relancer le devis ${escapeHtml(r.d.number||'')} — ${escapeHtml(clientSocieteLabel(r.d.clientId))} (${r.days} j sans réponse)`, action:`quickCreateTacheRelanceDevis('${r.d.id}'); closeModal();` }); });
+  validiteExpiree.slice(0,5).forEach(r=>{ if(!tacheExistsForSource('validite-expiree', r.d.id)) out.push({ label:`Validité expirée — devis ${escapeHtml(r.d.number||'')} (${r.days} j)`, action:`quickCreateTacheValiditeExpiree('${r.d.id}'); closeModal();` }); });
+  clientsNonVisites.slice(0,5).forEach(r=>{ if(!tacheExistsForSource('client-delaisse', r.c.id)) out.push({ label:`Reprendre contact — ${escapeHtml(clientDisplayName(r.c))}`, action:`quickCreateTacheClientDelaisse('${r.c.id}'); closeModal();` }); });
+  return out.slice(0,10);
+}
+function assistantParseDate(text){
+  const n = normSearch(text);
+  const today = new Date();
+  const mk = (d)=>d.toISOString().slice(0,10);
+  let m;
+  if(/\baujourd ?hui\b/.test(n)) return { date: mk(today), match:"aujourd'hui" };
+  if(/\bapres.?demain\b/.test(n)) { const d=new Date(today); d.setDate(d.getDate()+2); return { date: mk(d), match:'apres-demain' }; }
+  if(/\bdemain\b/.test(n)) { const d=new Date(today); d.setDate(d.getDate()+1); return { date: mk(d), match:'demain' }; }
+  if((m = n.match(/\bdans\s+(\d+)\s*jour/))) { const d=new Date(today); d.setDate(d.getDate()+parseInt(m[1],10)); return { date: mk(d), match:m[0] }; }
+  if(/\bla semaine prochaine\b/.test(n)) { const d=new Date(today); d.setDate(d.getDate()+7); return { date: mk(d), match:'la semaine prochaine' }; }
+  const jours = ['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
+  for(let i=0;i<jours.length;i++){
+    if(new RegExp('\\b'+jours[i]+'\\b').test(n)){
+      const d=new Date(today); let diff=(i - d.getDay()+7)%7; if(diff===0) diff=7;
+      d.setDate(d.getDate()+diff);
+      return { date: mk(d), match: jours[i] };
+    }
+  }
+  if((m = n.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/))){
+    const dd = m[1], mm = m[2], yy = m[3];
+    const year = yy ? (yy.length===2?2000+parseInt(yy,10):parseInt(yy,10)) : today.getFullYear();
+    const d = new Date(year, parseInt(mm,10)-1, parseInt(dd,10));
+    return { date: mk(d), match: m[0] };
+  }
+  return null;
+}
+function assistantExtractClientQuery(text){
+  const m = text.match(/\b(?:pour|chez|avec|client)\s+(.+)$/i);
+  return m ? m[1].trim() : null;
+}
+// Repli quand aucun marqueur ("pour", "chez"...) n'est présent : on retire les verbes d'intention
+// en tête de phrase ("relancer Dupont demain" -> "Dupont") pour tenter une correspondance client.
+function assistantStripLeadVerbs(text){
+  return text.replace(/^(?:cr[ée]e?r?\s+(?:une\s+)?t[âa]che\s*:?\s*|t[âa]che\s*:?\s*)?(relance[r]?|contacter|rappeler|appeler|visiter|revoir)\s+/i,'').trim();
+}
+function runAssistantCommand(raw){
+  ui.assistantInput = raw;
+  const text = (raw||'').trim();
+  if(!text){ ui.assistantResult = '<span class="helper">Tapez une commande.</span>'; refreshAssistantModal(); return; }
+  const n = normSearch(text);
+  const dateInfo = assistantParseDate(text);
+  let titre = text;
+  if(dateInfo) titre = titre.replace(new RegExp(dateInfo.match.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i'), '').trim();
+  const clientQ = assistantExtractClientQuery(titre);
+  let client = null;
+  if(clientQ){
+    const res = clientSearchRun(clientQ, 1);
+    if(res.list.length){
+      client = res.list[0];
+      titre = titre.replace(new RegExp('\\b(pour|chez|avec|client)\\s+'+clientQ.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i'), '').trim();
+    }
+  }
+  if(!client){
+    const candidate = assistantStripLeadVerbs(titre);
+    if(candidate && candidate!==titre && candidate.length>=2){
+      const res = clientSearchRun(candidate, 1);
+      if(res.list.length) client = res.list[0];
+    }
+  }
+  titre = titre.replace(/^(cr[ée]e?r?|ajoute?r?)\s+(une\s+)?(t[âa]che)\s*/i,'').replace(/^(t[âa]che)\s*:?\s*/i,'').trim();
+  titre = titre.replace(/\s{2,}/g,' ').trim();
+
+  if(/\brecherch/.test(n)){
+    let q = titre.replace(/\brecherch\w*\s*(de|sur|pour)?/i,'').trim();
+    if(!q) q = clientQ || '';
+    ui.tab = 'recherche'; ui.rechercheSubTab = 'prix'; ui.rechercheQuery = q;
+    ui.assistantResult = `Recherche ouverte pour « ${escapeHtml(q||'tout')} ».`;
+    closeModal(); render();
+    return;
+  }
+  if(/\bemailing|mailing\b/.test(n)){
+    ui.tab = 'emailing';
+    ui.assistantResult = 'Page Emailing ouverte.';
+    closeModal(); render();
+    return;
+  }
+  if(/\bcompte.?rendu|visite\b/.test(n)){
+    if(client){ closeModal(); openAddHistoryNoteModal(client.id); return; }
+    ui.assistantResult = "Je n'ai pas trouvé de client pour créer un compte rendu — précisez « compte rendu pour &lt;nom du client&gt; ».";
+    refreshAssistantModal();
+    return;
+  }
+  if(/\brelance|relancer\b/.test(n) && client){
+    const relance = muDevis().filter(d=>d.clientId===client.id && d.status==='Envoyé' && !isDevisWon(d) && !isDevisLost(d)).sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];
+    const t = relance ? createTache(Object.assign(tacheRelanceDevisData(relance), dateInfo?{echeance:dateInfo.date}:{}))
+                       : createTache({ titre:`Relancer ${clientDisplayName(client)}`, clientId:client.id, echeance: dateInfo?dateInfo.date:addDaysISO(1), source:'assistant' });
+    ui.assistantResult = `Tâche créée : « ${escapeHtml(t.titre)} »${t.echeance?' pour le '+fmtDate(t.echeance):''}.`;
+    refreshAssistantModal(); render();
+    return;
+  }
+  if(!titre){ ui.assistantResult = "Je n'ai pas compris la demande — reformulez, par ex. « relancer Dupont demain » ou « tâche appeler Martin vendredi »."; refreshAssistantModal(); return; }
+  const t = createTache({
+    titre: titre.charAt(0).toUpperCase()+titre.slice(1),
+    clientId: client?client.id:null,
+    echeance: dateInfo?dateInfo.date:'',
+    source:'assistant',
+  });
+  ui.assistantResult = `Tâche créée : « ${escapeHtml(t.titre)} »${client?' — '+escapeHtml(clientDisplayName(client)):''}${t.echeance?' pour le '+fmtDate(t.echeance):''}.`;
+  refreshAssistantModal(); render();
+}
+function refreshAssistantModal(){
+  const box = document.getElementById('modalBox');
+  if(!box) return;
+  box.innerHTML = assistantHtml();
+  const inp = document.getElementById('assistant_q');
+  if(inp) inp.focus();
 }
 
 /* ============================= DASHBOARD ============================= */
@@ -17317,7 +17719,7 @@ function muTransferMaster(id){
    Chaque enregistrement (par identifiant) et chaque champ est fusionné : ce que j'ai seul modifié est conservé,
    ce que l'autre poste a seul modifié est repris, et en cas de modification des deux côtés du même champ,
    la version locale l'emporte (et le conflit est signalé). */
-const MU_DATA_KEYS = ['brands','clients','tarifs','listesPrixNets','prixNetListes','devis','devisTemplates','commerciaux','devisAttachments','trash','users','activityLog','settings','paramLists','commissions','caVva','dashboardLayout','rapportLayout'];
+const MU_DATA_KEYS = ['brands','clients','tarifs','listesPrixNets','prixNetListes','devis','devisTemplates','commerciaux','devisAttachments','trash','users','activityLog','settings','paramLists','commissions','caVva','dashboardLayout','rapportLayout','taches'];
 let muSyncInfo = { lastSync:null, lastBy:'', conflicts:0 };
 let folderStamp = null, folderBaseText = null, folderRev = 0;
 let folderWriteBusy = false, folderWritePending = false;
@@ -17776,7 +18178,7 @@ window.addEventListener('storage', (e)=>{
   if(!e.key || !e.key.startsWith('comagentco_')) return;
   const rest = e.key.slice('comagentco_'.length);
   if(rest.indexOf('__c')>=0) return; // morceau de données : on ne réagit qu'au sommaire principal
-  const known = ['brands','clients','tarifs','listesPrixNets','prixNetListes','devis','devisTemplates','commerciaux','devisAttachments','trash','users','activityLog','settings','paramLists','commissions','caVva','dashboardLayout','rapportLayout'];
+  const known = ['brands','clients','tarifs','listesPrixNets','prixNetListes','devis','devisTemplates','commerciaux','devisAttachments','trash','users','activityLog','settings','paramLists','commissions','caVva','dashboardLayout','rapportLayout','taches'];
   if(known.indexOf(rest)===-1) return;
   syncKeyFromLocalStorage(rest);
 });
