@@ -1216,6 +1216,9 @@ const PARAM_LIST_DEFS = [
   {key:'unitesVente', label:'Unités de ventes'},
   {key:'typesVisite', label:'Types de visite'},
   {key:'tachesVisite', label:'Tâches effectuées durant la visite'},
+  {key:'segments1Clients', label:'Segments clients — Segment 1'},
+  {key:'segments2Clients', label:'Segments clients — Segment 2'},
+  {key:'segments3Clients', label:'Segments clients — Segment 3'},
 ];
 function emptyParamLists(){
   const o = {};
@@ -1303,6 +1306,7 @@ let ui = {
   dashboardCommercial:'all',
   dashboardBrand:'all',
   dashboardClient:'all',
+  dashboardSubTab:'fournisseurs',
   rapportBrand:null,
   rapportYear:new Date().getFullYear(),
   rapportMonth:0,
@@ -1953,6 +1957,16 @@ function datalistHtml(id, listKey, brandId){
     }
   }
   return `<datalist id="${id}">${items.map(it=>`<option value="${escapeHtml(it.code||it.libelle)}">${escapeHtml(it.libelle||'')}</option>`).join('')}</datalist>`;
+}
+// Liste déroulante à choix unique, alimentée par une liste paramétrable (Paramètres > Listes) — utilisée
+// pour les segments clients configurables (Segment 1/2/3), filtrables ensuite sur le tableau de bord.
+function paramListSelectOptions(listKey, selected){
+  const items = paramListItems(listKey);
+  const sel = selected||'';
+  return `<option value="">—</option>` + items.map(it=>{
+    const v = it.libelle||it.code||'';
+    return `<option value="${escapeHtml(v)}" ${sel===v?'selected':''}>${escapeHtml(v)}</option>`;
+  }).join('');
 }
 
 /* ============================= PERSISTENCE ============================= */
@@ -2957,6 +2971,7 @@ const UI_FILTER_DEFAULTS = {
   dashboardCommercial:'all',
   dashboardBrand:'all',
   dashboardClient:'all',
+  dashboardSubTab:'fournisseurs',
   commissionsYear:new Date().getFullYear(),
   commissionsMonth:0,
   commissionsBrand:'all',
@@ -3168,6 +3183,7 @@ function attachGlobalHandlers(){
 function afterRenderHook(){
   if(ui.tab==='dashboard') initDashboardCharts();
   if(ui.tab==='perfClient') initPerfClientChart();
+  if(ui.tab==='commissions') initCommissionsCharts();
 }
 </script>
 <script>
@@ -5304,6 +5320,11 @@ function openClientForm(id){
         <div class="field"><label>Segment</label><input type="text" id="f_segment" value="${c?escapeHtml(c.segment||''):''}"></div>
       </div>
       <div class="field-row">
+        <div class="field"><label>Segment 1</label><select id="f_segment1">${paramListSelectOptions('segments1Clients', c?c.segment1:'')}</select></div>
+        <div class="field"><label>Segment 2</label><select id="f_segment2">${paramListSelectOptions('segments2Clients', c?c.segment2:'')}</select></div>
+        <div class="field"><label>Segment 3</label><select id="f_segment3">${paramListSelectOptions('segments3Clients', c?c.segment3:'')}</select></div>
+      </div>
+      <div class="field-row">
         <div class="field"><label>Type de client</label><input type="text" id="f_typeClient" list="dl_typesClients" value="${c?escapeHtml(c.typeClient||''):''}">${datalistHtml('dl_typesClients','typesClients')}</div>
         <div class="field"><label>Canal de distribution</label><input type="text" id="f_canalDistribution" list="dl_canauxDistribution" value="${c?escapeHtml(c.canalDistribution||''):''}">${datalistHtml('dl_canauxDistribution','canauxDistribution')}</div>
         <div class="field"><label>Commercial assigné</label>
@@ -5419,6 +5440,9 @@ function applyExistingCompanyToNewClient(clientId){
   setVal('f_famille', ref.famille||'');
   setVal('f_sousFamille', ref.sousFamille||'');
   setVal('f_segment', ref.segment||'');
+  setVal('f_segment1', ref.segment1||'');
+  setVal('f_segment2', ref.segment2||'');
+  setVal('f_segment3', ref.segment3||'');
   setVal('f_typeClient', ref.typeClient||'');
   setVal('f_canalDistribution', ref.canalDistribution||'');
   setVal('f_site', ref.siteInternet||'');
@@ -5582,6 +5606,9 @@ function saveClient(id){
     famille: document.getElementById('f_famille').value.trim(),
     sousFamille: document.getElementById('f_sousFamille').value.trim(),
     segment: document.getElementById('f_segment').value.trim(),
+    segment1: document.getElementById('f_segment1').value,
+    segment2: document.getElementById('f_segment2').value,
+    segment3: document.getElementById('f_segment3').value,
     typeClient: document.getElementById('f_typeClient').value.trim(),
     canalDistribution: document.getElementById('f_canalDistribution').value.trim(),
     commercialId: muScopeCommercialId() || document.getElementById('f_commercialId').value,
@@ -10235,38 +10262,56 @@ function renderCommissionsTop5(){
   const topCa = rows.filter(r=>r.ca>0).sort((a,b)=>b.ca-a.ca).slice(0,5);
   const topCommission = rows.filter(r=>r.commission>0).sort((a,b)=>b.commission-a.commission).slice(0,5);
   const periodLabel = ui.commissionsYear ? (ui.commissionsMonth ? `${MOIS_LABELS[ui.commissionsMonth-1]} ${ui.commissionsYear}` : `Année ${ui.commissionsYear}`) : 'Toutes périodes confondues';
-  const renderList = (rows2, valueKey, color)=> rows2.length===0 ? '<div class="helper">Aucune donnée pour cette période.</div>' : `
-    <div style="display:flex;flex-direction:column;gap:9px;">
-      ${rows2.map((r,i)=>`
-        <div style="display:flex;align-items:center;gap:10px;">
-          <div style="width:18px;text-align:center;font-weight:700;color:var(--muted);font-size:12.5px;">${i+1}</div>
-          <span class="chip" style="background:${brandBg(r.b.id)};color:${brandText(r.b.id)};flex-shrink:0;"><span class="sq"></span>${escapeHtml(r.b.name)}</span>
-          <div style="flex:1;min-width:24px;height:6px;background:var(--surface-2);border-radius:3px;overflow:hidden;">
-            <div style="height:100%;width:${Math.max(4, (r[valueKey]/rows2[0][valueKey])*100)}%;background:${color};"></div>
-          </div>
-          <div class="num" style="font-weight:700;min-width:90px;text-align:right;">${fmtMoney(r[valueKey])}</div>
-        </div>
-      `).join('')}
-    </div>
-  `;
   return `
   <div class="dash-grid" style="margin-bottom:22px;">
     <div class="card card-pad dash-card" style="grid-column:span ${DASH_SIZE_COLS[state.settings.commissionsTop5CaSize||'md']};${getCardHeight('commissions','top5-ca')?`height:${getCardHeight('commissions','top5-ca')}px;overflow:auto;`:''}">
       ${commissionsSizeToolsHtml(state.settings.commissionsTop5CaSize||'md', 'top5ca')}
       <h3 style="margin:0 0 3px;font-size:14.5px;">🏆 Top 5 fournisseurs — CA</h3>
       <div class="helper" style="margin-bottom:12px;">${periodLabel}</div>
-      ${renderList(topCa, 'ca', 'var(--accent)')}
+      ${topCa.length===0 ? '<div class="helper">Aucune donnée pour cette période.</div>' : '<div class="chart-wrap"><canvas id="chartCommTopCa"></canvas></div>'}
       ${cardResizeHandleHtml('commissions','top5-ca')}
     </div>
     <div class="card card-pad dash-card" style="grid-column:span ${DASH_SIZE_COLS[state.settings.commissionsTop5CommissionSize||'md']};${getCardHeight('commissions','top5-commission')?`height:${getCardHeight('commissions','top5-commission')}px;overflow:auto;`:''}">
       ${commissionsSizeToolsHtml(state.settings.commissionsTop5CommissionSize||'md', 'top5commission')}
       <h3 style="margin:0 0 3px;font-size:14.5px;">🏆 Top 5 fournisseurs — Commission</h3>
       <div class="helper" style="margin-bottom:12px;">${periodLabel}</div>
-      ${renderList(topCommission, 'commission', 'var(--success)')}
+      ${topCommission.length===0 ? '<div class="helper">Aucune donnée pour cette période.</div>' : '<div class="chart-wrap"><canvas id="chartCommTopCommission"></canvas></div>'}
       ${cardResizeHandleHtml('commissions','top5-commission')}
     </div>
   </div>
   `;
+}
+let chartCommTopCaInstance=null, chartCommTopCommissionInstance=null;
+function initCommissionsCharts(){
+  if(chartCommTopCaInstance){ chartCommTopCaInstance.destroy(); chartCommTopCaInstance=null; }
+  if(chartCommTopCommissionInstance){ chartCommTopCommissionInstance.destroy(); chartCommTopCommissionInstance=null; }
+  const rows = visibleBrands().map(b=>({b, ...commissionsBrandTotalForFilters(b.id)}));
+  const topCa = rows.filter(r=>r.ca>0).sort((a,b)=>b.ca-a.ca).slice(0,5);
+  const topCommission = rows.filter(r=>r.commission>0).sort((a,b)=>b.commission-a.commission).slice(0,5);
+  const pieOptions = (rows2, valueKey)=>{
+    const total = rows2.reduce((s,r)=>s+r[valueKey],0);
+    return {
+      type:'pie',
+      data:{
+        labels: rows2.map(r=>r.b.name),
+        datasets:[{data: rows2.map(r=>r[valueKey]), backgroundColor: rows2.map(r=>brandColor(r.b.id)), borderColor:'#fff', borderWidth:2}]
+      },
+      options:{
+        responsive:true, maintainAspectRatio:false,
+        plugins:{
+          legend:{display:true, position:'right', labels:{boxWidth:12, padding:10, font:{size:11}}},
+          tooltip:{callbacks:{label:(ctx)=>{
+            const pct = total ? (ctx.parsed/total*100) : 0;
+            return `${ctx.label} : ${fmtMoney(ctx.parsed)} (${pct.toFixed(1)}%)`;
+          }}}
+        }
+      }
+    };
+  };
+  const caCanvas = document.getElementById('chartCommTopCa');
+  if(caCanvas && topCa.length>0) chartCommTopCaInstance = new Chart(caCanvas, pieOptions(topCa, 'ca'));
+  const commissionCanvas = document.getElementById('chartCommTopCommission');
+  if(commissionCanvas && topCommission.length>0) chartCommTopCommissionInstance = new Chart(commissionCanvas, pieOptions(topCommission, 'commission'));
 }
 function renderCommissions(){
   const totals = commissionsTotals();
@@ -16592,19 +16637,27 @@ function setCaVvaMonth(year, brandKey, clientKey, month, value){
     totalEl.textContent = fmtMoney(total);
   }
 }
+// group: 'global' (visible en permanence, au-dessus des sous-onglets), 'fournisseurs' ou 'clients'
+// (visible uniquement sous le sous-onglet correspondant du tableau de bord).
 const DASHBOARD_WIDGETS = [
-  {id:'kpi-cavva', kind:'kpi', defaultSize:'sm'},
-  {id:'kpi-ca', kind:'kpi', defaultSize:'sm'},
-  {id:'kpi-encours', kind:'kpi', defaultSize:'sm'},
-  {id:'kpi-panier', kind:'kpi', defaultSize:'sm'},
-  {id:'chart-brand', kind:'card', defaultSize:'md'},
-  {id:'chart-client', kind:'card', defaultSize:'md'},
-  {id:'top-distrib', kind:'card', defaultSize:'md'},
-  {id:'top-install', kind:'card', defaultSize:'md'},
-  {id:'chart-correlation', kind:'card', defaultSize:'lg'},
-  {id:'table-apporteur', kind:'card', defaultSize:'lg'},
+  {id:'kpi-cavva', kind:'kpi', defaultSize:'sm', group:'global'},
+  {id:'kpi-ca', kind:'kpi', defaultSize:'sm', group:'global'},
+  {id:'kpi-encours', kind:'kpi', defaultSize:'sm', group:'global'},
+  {id:'kpi-panier', kind:'kpi', defaultSize:'sm', group:'global'},
+  {id:'kpi-visites', kind:'kpi', defaultSize:'sm', group:'global'},
+  {id:'chart-brand', kind:'card', defaultSize:'md', group:'fournisseurs'},
+  {id:'table-apporteur', kind:'card', defaultSize:'lg', group:'fournisseurs'},
+  {id:'chart-client', kind:'card', defaultSize:'md', group:'clients'},
+  {id:'top-distrib', kind:'card', defaultSize:'md', group:'clients'},
+  {id:'top-install', kind:'card', defaultSize:'md', group:'clients'},
+  {id:'chart-correlation', kind:'card', defaultSize:'lg', group:'devis'},
 ];
 const DASH_SIZE_COLS = {sm:1, md:2, lg:4};
+const DASHBOARD_SUBTABS = [
+  {id:'fournisseurs', label:'Fournisseurs'},
+  {id:'clients', label:'Clients'},
+  {id:'devis', label:'Devis'},
+];
 function ensureDashboardLayout(){
   if(!state.dashboardLayout) state.dashboardLayout = {order:[], sizes:{}, heights:{}};
   if(!state.dashboardLayout.order) state.dashboardLayout.order = [];
@@ -16661,6 +16714,69 @@ function dashResize(id, delta){
   persist('dashboardLayout');
   render();
 }
+// Filtres globaux du tableau de bord sur les attributs client (Famille, Sous-famille, Segments 1/2/3
+// paramétrables) : lus en direct depuis `ui` à chaque appel, donc toujours à jour y compris dans les
+// fenêtres de détail (drill-down) ouvertes après un clic.
+function clientMatchesDashboardFilters(c){
+  if(!c) return false;
+  const eq = (val, filter) => !filter || filter==='all' || (val||'').trim().toLowerCase()===String(filter).trim().toLowerCase();
+  return eq(c.famille, ui.dashboardFamille)
+    && eq(c.sousFamille, ui.dashboardSousFamille)
+    && eq(c.segment1, ui.dashboardSegment1)
+    && eq(c.segment2, ui.dashboardSegment2)
+    && eq(c.segment3, ui.dashboardSegment3);
+}
+// Sélecteur de filtre tableau de bord alimenté par une liste paramétrable (famille, sous-famille,
+// segments 1/2/3) : affiche "Toutes/tous" + les valeurs actuellement configurées dans Paramètres > Listes.
+function dashboardFilterSelectHtml(uiKey, listKey, allLabel){
+  const current = ui[uiKey] || 'all';
+  const items = paramListItems(listKey);
+  return `<select onchange="ui.${uiKey}=this.value; render();" title="${escapeHtml(allLabel)}">
+    <option value="all" ${current==='all'?'selected':''}>${escapeHtml(allLabel)}</option>
+    ${items.map(it=>{ const v=it.libelle||it.code||''; return v?`<option value="${escapeHtml(v)}" ${current===v?'selected':''}>${escapeHtml(v)}</option>`:''; }).join('')}
+  </select>`;
+}
+// Visites (comptes rendus de l'historique client) dans le périmètre du tableau de bord : année,
+// commercial, fournisseur (si l'entrée mentionne ce fournisseur), client, et filtres famille/segments.
+function dashboardVisitsList(y, cmId, brandFilter, clientFilter){
+  const clients = (cmId==='all' ? muClients() : muClients().filter(c=>c.commercialId===cmId))
+    .filter(c=>clientFilter==='all'||c.id===clientFilter)
+    .filter(clientMatchesDashboardFilters);
+  const rows = [];
+  clients.forEach(c=>{
+    (c.history||[]).forEach(h=>{
+      if(!h.date || yearOf(h.date)!==y) return;
+      if(brandFilter!=='all' && !(h.brandIds||[]).includes(brandFilter)) return;
+      rows.push({client:c, h});
+    });
+  });
+  rows.sort((a,b)=>(b.h.date||'').localeCompare(a.h.date||''));
+  return rows;
+}
+function openDashboardVisitsModal(y, cmId, brandFilter, clientFilter){
+  const rows = dashboardVisitsList(y, cmId, brandFilter, clientFilter);
+  openModal(`
+    <div class="modal-head"><h2>Visites — ${y}</h2><button class="modal-close" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="helper" style="margin-bottom:14px;">${dashScopeDescription(y, cmId, brandFilter, clientFilter)} · ${rows.length} visite(s).</div>
+      ${rows.length===0?emptyState('🗓','Aucune visite',"Aucune visite enregistrée pour ce périmètre sur cette année."):`
+      <div class="table-wrap"><table>
+        <thead><tr><th>Date</th><th>Client</th><th>Type de visite</th><th>Fournisseur(s)</th><th>Durée</th></tr></thead>
+        <tbody>
+          ${rows.map(r=>`
+          <tr style="cursor:pointer;" onclick="closeModal(); openEditHistoryNoteModal('${r.client.id}','${r.h.id}')">
+            <td>${fmtDate(r.h.date)}</td>
+            <td style="font-weight:600;">${escapeHtml(clientDisplayName(r.client))}</td>
+            <td>${escapeHtml(r.h.typeVisite||'—')}</td>
+            <td>${(r.h.brandIds||[]).map(id=>escapeHtml(brandName(id))).filter(Boolean).join(', ')||'—'}</td>
+            <td>${r.h.duree?r.h.duree+' min':'—'}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table></div>`}
+    </div>
+    <div class="modal-foot"><button class="btn" onclick="closeModal()">Fermer</button></div>
+  `, {lg:true});
+}
 function renderDashboard(){
   muApplyDashboardScope();
   const years = availableYears();
@@ -16670,12 +16786,14 @@ function renderDashboard(){
   const clientFilter = ui.dashboardClient || 'all';
   const inDashboardScope = d => devisMatchesCommercial(d, cmId)
     && (brandFilter==='all' || (d.lines||[]).some(l=>l.brandId===brandFilter))
-    && (clientFilter==='all' || d.clientId===clientFilter);
+    && (clientFilter==='all' || d.clientId===clientFilter)
+    && clientMatchesDashboardFilters(state.clients.find(x=>x.id===d.clientId));
 
   const accepted = state.devis.filter(d=>isDevisWon(d) && yearOf(d.date)===y && inDashboardScope(d));
   const caTotal = accepted.reduce((s,d)=>s+devisTotal(d).ht,0);
   const nbDevisEnCours = state.devis.filter(d=>(d.status==='Envoyé'||d.status==='Brouillon') && !isDevisWon(d) && !isDevisLost(d) && inDashboardScope(d)).length;
   const panierMoyen = accepted.length ? caTotal/accepted.length : 0;
+  const nbVisites = dashboardVisitsList(y, cmId, brandFilter, clientFilter).length;
 
   // Nombre de devis/marchés par fournisseur, ventilé par apporteur d'affaire (toutes années confondues
   // sur l'année sélectionnée, tous statuts, dans le périmètre filtré ci-dessus).
@@ -16703,9 +16821,9 @@ function renderDashboard(){
     if(fam==='installateur') return 'installateur';
     return null;
   };
-  const topDistrib = muClients().filter(c=>clientFamType(c)==='distributeur' && clientCaMap[c.id]>0)
+  const topDistrib = muClients().filter(c=>clientFamType(c)==='distributeur' && clientCaMap[c.id]>0 && clientMatchesDashboardFilters(c))
     .map(c=>({client:c, ca:clientCaMap[c.id]})).sort((a,b)=>b.ca-a.ca).slice(0,8);
-  const topInstall = muClients().filter(c=>clientFamType(c)==='installateur' && clientCaMap[c.id]>0)
+  const topInstall = muClients().filter(c=>clientFamType(c)==='installateur' && clientCaMap[c.id]>0 && clientMatchesDashboardFilters(c))
     .map(c=>({client:c, ca:clientCaMap[c.id]})).sort((a,b)=>b.ca-a.ca).slice(0,8);
   const topListHtml = (rows) => rows.length===0
     ? `<div class="helper">Aucun CA (${caSource==='vva'?'VVA':'devis gagnés'}) sur cette période pour ce périmètre.</div>`
@@ -16722,10 +16840,11 @@ function renderDashboard(){
 
   ensureDashboardLayout();
   const widgetContent = {
-    'kpi-cavva': `<div class="label">CA (VVA) ${y}</div><div class="value num">${fmtMoney(muScopeCommercialId() && clientFilter==='all' ? muClients().reduce((s,c)=>s+caVvaTotal(y, brandFilter, c.id),0) : caVvaTotal(y, brandFilter, clientFilter))}</div>`,
+    'kpi-cavva': `<div class="label">CA (VVA) ${y}</div><div class="value num">${fmtMoney(muScopeCommercialId() && clientFilter==='all' ? muClients().filter(clientMatchesDashboardFilters).reduce((s,c)=>s+caVvaTotal(y, brandFilter, c.id),0) : caVvaTotal(y, brandFilter, clientFilter))}</div>`,
     'kpi-ca': `<div class="label">CA ${y} (devis gagnés)</div><div class="value num">${fmtMoney(caTotal)}</div>`,
     'kpi-encours': `<div class="label">Devis en cours</div><div class="value num">${nbDevisEnCours}</div>`,
     'kpi-panier': `<div class="label">Panier moyen</div><div class="value num">${fmtMoney(panierMoyen)}</div>`,
+    'kpi-visites': `<div class="label">Nombre de visites</div><div class="value num">${nbVisites}</div>`,
     'chart-brand': `<h3 style="margin:0 0 14px 0;font-size:15px;">CA par fournisseur <span class="helper" style="display:inline;">(${caSource==='vva'?'VVA':'devis gagnés'})</span></h3><div class="chart-wrap"><canvas id="chartBrand"></canvas></div>`,
     'chart-client': `<h3 style="margin:0 0 14px 0;font-size:15px;">Top clients <span class="helper" style="display:inline;">(${caSource==='vva'?'VVA':'devis gagnés'})</span></h3><div class="chart-wrap"><canvas id="chartClient"></canvas></div>`,
     'top-distrib': `<h3 style="margin:0 0 4px 0;font-size:15px;">Top clients distributeurs</h3><div class="helper" style="margin-bottom:12px;">CA ${y} (${caSource==='vva'?'VVA':'devis gagnés'}), société de famille Grossiste/Distributeur.</div>${topListHtml(topDistrib)}`,
@@ -16734,7 +16853,7 @@ function renderDashboard(){
     'table-apporteur': `<h3 style="margin:0 0 4px 0;font-size:15px;">Nombre de devis/marchés par fournisseur et par apporteur d'affaire</h3><div class="helper" style="margin-bottom:12px;">Année ${y}${brandFilter!=='all'?` — ${escapeHtml(brandName(brandFilter))}`:''}${clientFilter!=='all'?` — ${escapeHtml(clientSocieteLabel(clientFilter))}`:''}, tous statuts confondus. Cliquez sur un nombre pour voir le détail.</div>${brandApporteurRows.length===0?'<div class="helper">Aucun devis/marché sur cette période pour ce périmètre.</div>':`<div class="table-wrap"><table><thead><tr><th>Fournisseur</th><th class="num">Agent</th><th class="num">Distributeur</th><th class="num">Non précisé</th><th class="num">Total</th></tr></thead><tbody>${brandApporteurRows.map(r=>`<tr><td style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', null)"><span class="chip" style="background:${brandBg(r.brand.id)};color:${brandText(r.brand.id)}"><span class="sq"></span>${escapeHtml(r.brand.name)}</span></td><td class="num" style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', 'Agent')">${r.agent}</td><td class="num" style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', 'Distributeur')">${r.distrib}</td><td class="num" style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', 'nonPrecise')">${r.nonPrecise}</td><td class="num" style="font-weight:700;cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', null)">${r.total}</td></tr>`).join('')}</tbody></table></div>`}`,
   };
   const dashBlocked = brandFilter==='all' && clientFilter==='all';
-  const widgetCardsHtml = state.dashboardLayout.order.map(id=>{
+  const renderDashCard = (id)=>{
     const w = DASHBOARD_WIDGETS.find(x=>x.id===id);
     if(!w) return '';
     const size = state.dashboardLayout.sizes[id] || w.defaultSize;
@@ -16756,6 +16875,9 @@ function renderDashboard(){
     } else if(id==='kpi-panier'){
       styleExtra = 'cursor:pointer;';
       extraAttrs = ` onclick="drillDownAccepted(${y}, '${cmId}', '${brandFilter}', '${clientFilter}')" title="Voir le détail des devis gagnés utilisés pour ce calcul"`;
+    } else if(id==='kpi-visites'){
+      styleExtra = 'cursor:pointer;';
+      extraAttrs = ` onclick="openDashboardVisitsModal(${y}, '${cmId}', '${brandFilter}', '${clientFilter}')" title="Voir le détail des visites de ce périmètre"`;
     }
     const customHeight = state.dashboardLayout.heights && state.dashboardLayout.heights[id];
     const heightStyle = customHeight ? `height:${customHeight}px;overflow:auto;` : '';
@@ -16773,7 +16895,13 @@ function renderDashboard(){
     ${widgetContent[id]||''}
     ${cardResizeHandleHtml('dashboard', id)}
   </div>`;
-  }).join('');
+  };
+  const widgetCardsHtmlGlobal = state.dashboardLayout.order.filter(id=>{
+    const w = DASHBOARD_WIDGETS.find(x=>x.id===id); return w && w.group==='global';
+  }).map(renderDashCard).join('');
+  const widgetCardsHtmlTab = state.dashboardLayout.order.filter(id=>{
+    const w = DASHBOARD_WIDGETS.find(x=>x.id===id); return w && w.group===ui.dashboardSubTab;
+  }).map(renderDashCard).join('');
 
   return `
   <div class="topbar">
@@ -16806,10 +16934,17 @@ function renderDashboard(){
         ${muClients().slice().sort((a,b)=>clientSocieteLabel(a.id).localeCompare(clientSocieteLabel(b.id))).map(c=>`<option value="${c.id}" ${clientFilter===c.id?'selected':''}>${escapeHtml(clientSocieteLabel(c.id))}</option>`).join('')}
       </select>
     </div>
+    <div class="field" style="margin-bottom:0;max-width:180px;">${dashboardFilterSelectHtml('dashboardFamille','famillesClients','Toutes les familles')}</div>
+    <div class="field" style="margin-bottom:0;max-width:190px;">${dashboardFilterSelectHtml('dashboardSousFamille','sousFamillesClients','Toutes les sous-familles')}</div>
+    <div class="field" style="margin-bottom:0;max-width:160px;">${dashboardFilterSelectHtml('dashboardSegment1','segments1Clients','Segment 1 : tous')}</div>
+    <div class="field" style="margin-bottom:0;max-width:160px;">${dashboardFilterSelectHtml('dashboardSegment2','segments2Clients','Segment 2 : tous')}</div>
+    <div class="field" style="margin-bottom:0;max-width:160px;">${dashboardFilterSelectHtml('dashboardSegment3','segments3Clients','Segment 3 : tous')}</div>
     <button type="button" class="btn btn-sm btn-ghost" onclick="if(confirm('Réinitialiser la disposition du tableau de bord ?')){ state.dashboardLayout={order:[],sizes:{},heights:{}}; persist('dashboardLayout'); render(); }" title="Réinitialiser l'ordre, la taille et la hauteur des cartes">Réinitialiser la disposition</button>
   </div>
   <div class="helper" style="margin-bottom:10px;">Glissez une carte par sa poignée ⠿ pour la déplacer, utilisez − / + pour changer sa largeur, ou tirez le coin inférieur droit pour ajuster sa hauteur.</div>
-  <div class="dash-grid">${widgetCardsHtml}</div>
+  <div class="dash-grid" style="margin-bottom:18px;">${widgetCardsHtmlGlobal}</div>
+  <div class="pill-select" style="margin-bottom:16px;">${DASHBOARD_SUBTABS.map(t=>`<button class="${ui.dashboardSubTab===t.id?'active':''}" onclick="ui.dashboardSubTab='${t.id}'; render();">${escapeHtml(t.label)}</button>`).join('')}</div>
+  <div class="dash-grid">${widgetCardsHtmlTab}</div>
   `;
 }
 
@@ -16819,7 +16954,8 @@ function renderDashboard(){
 function dashScopeFilter(cmId, brandFilter, clientFilter){
   return d => devisMatchesCommercial(d, cmId)
     && (brandFilter==='all' || (d.lines||[]).some(l=>l.brandId===brandFilter))
-    && (clientFilter==='all' || d.clientId===clientFilter);
+    && (clientFilter==='all' || d.clientId===clientFilter)
+    && clientMatchesDashboardFilters(state.clients.find(x=>x.id===d.clientId));
 }
 function dashScopeDescription(year, cmId, brandFilter, clientFilter){
   const parts = [];
@@ -16963,14 +17099,15 @@ function initDashboardCharts(){
   const clientFilter = ui.dashboardClient || 'all';
   const inDashboardScope = d => devisMatchesCommercial(d, cmId)
     && (brandFilter==='all' || (d.lines||[]).some(l=>l.brandId===brandFilter))
-    && (clientFilter==='all' || d.clientId===clientFilter);
+    && (clientFilter==='all' || d.clientId===clientFilter)
+    && clientMatchesDashboardFilters(state.clients.find(x=>x.id===d.clientId));
   if(chartBrandInstance){ chartBrandInstance.destroy(); chartBrandInstance=null; }
   if(chartClientInstance){ chartClientInstance.destroy(); chartClientInstance=null; }
   if(chartCorrelationInstance){ chartCorrelationInstance.destroy(); chartCorrelationInstance=null; }
   const brandCanvas = document.getElementById('chartBrand');
   const clientCanvas = document.getElementById('chartClient');
   const correlationCanvas = document.getElementById('chartCorrelation');
-  if(!brandCanvas || !clientCanvas) return;
+  if(!brandCanvas && !clientCanvas && !correlationCanvas) return;
 
   const acceptedYear = state.devis.filter(d=>isDevisWon(d) && yearOf(d.date)===y && inDashboardScope(d));
   const caSource = ui.dashboardCaSource||'devis';
@@ -16987,13 +17124,14 @@ function initDashboardCharts(){
   }).filter(x=>x.value>0).sort((a,b)=>b.value-a.value);
 
   const clientsInScope = (cmId==='all' ? muClients() : muClients().filter(c=>c.commercialId===cmId))
-    .filter(c=>clientFilter==='all'||c.id===clientFilter);
+    .filter(c=>clientFilter==='all'||c.id===clientFilter)
+    .filter(clientMatchesDashboardFilters);
   const clientData = clientsInScope.map(c=>{
     const total = caSource==='vva' ? caVvaTotal(y, brandFilter, c.id) : acceptedYear.filter(d=>d.clientId===c.id).reduce((s,d)=>s+devisTotal(d).ht,0);
     return {label:c.name, value:total};
   }).filter(x=>x.value>0).sort((a,b)=>b.value-a.value).slice(0,8);
 
-  if(brandData.length===0){
+  if(brandCanvas) if(brandData.length===0){
     brandCanvas.parentElement.innerHTML = `<div class="helper" style="padding:40px 0;text-align:center;">Aucun CA (${caSource==='vva'?'VVA':'devis gagnés'}) pour cette année.</div>`;
   } else {
     const brandTotalCa = brandData.reduce((s,x)=>s+x.value,0);
@@ -17019,7 +17157,7 @@ function initDashboardCharts(){
       }
     });
   }
-  if(clientData.length===0){
+  if(clientCanvas) if(clientData.length===0){
     clientCanvas.parentElement.innerHTML = `<div class="helper" style="padding:40px 0;text-align:center;">Aucun CA (${caSource==='vva'?'VVA':'devis gagnés'}) pour cette année.</div>`;
   } else {
     chartClientInstance = new Chart(clientCanvas, {
