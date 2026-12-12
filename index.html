@@ -17499,7 +17499,7 @@ function muDevisAuthorChip(d){
   if(!who) return '<span class="helper" title="Créé avant le mode multi-utilisateurs">—</span>';
   const u = (state.users||[]).find(x=>(x.nom||'').toLowerCase()===who.toLowerCase());
   const tip = 'Créé par '+who+(d.updatedBy && d.updatedBy!==who ? ' · dernière modification : '+d.updatedBy : '');
-  return `<span class="login-avatar" style="width:28px;height:28px;font-size:11px;background:${u?muColorFor(u):'#8A8F98'};" title="${escapeHtml(tip)}">${escapeHtml(muInitials(who))}</span>`;
+  return `<span class="login-avatar" style="width:28px;height:28px;font-size:11px;background:${u?muColorFor(u):MU_COLORS[0]};" title="${escapeHtml(tip)}">${escapeHtml(muInitials(who))}</span>`;
 }
 function muUserRoleLabel(u){
   u = u || currentUser();
