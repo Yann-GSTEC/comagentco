@@ -1109,6 +1109,32 @@ function defaultEtatAffaireEnCours(){
   const item = (state.paramLists.etatAffaires||[]).find(e=>(e.outcome||'encours')==='encours');
   return item ? item.libelle : 'En cours';
 }
+function devisStatusRole(d){
+  const val = ((d&&d.status)||'').trim().toLowerCase();
+  if(val){
+    const item = (state.paramLists.statutsDevis||[]).find(s=>(s.libelle||'').trim().toLowerCase()===val);
+    if(item && item.role) return item.role;
+    // Filet de sécurité supplémentaire : correspondance approximative sur le texte lui-même, au cas où
+    // la liste de référence "Statuts des devis" aurait été renommée ou modifiée depuis la saisie du devis.
+    if(/brouillon|draft/.test(val)) return 'brouillon';
+    if(/envoy|sent/.test(val)) return 'envoye';
+  }
+  return 'brouillon';
+}
+function isDevisBrouillon(d){ return devisStatusRole(d)==='brouillon'; }
+function isDevisEnvoye(d){ return devisStatusRole(d)==='envoye'; }
+function devisStatusColor(role){
+  if(role==='envoye') return {bg:'#E3EEF7', fg:'#2166A8'};
+  return {bg:'#F3EEDD', fg:'#8A6D1D'};
+}
+function defaultDraftStatusLabel(){
+  const item = (state.paramLists.statutsDevis||[]).find(s=>(s.role||'')==='brouillon');
+  return item ? item.libelle : 'Brouillon';
+}
+function defaultSentStatusLabel(){
+  const item = (state.paramLists.statutsDevis||[]).find(s=>(s.role||'')==='envoye');
+  return item ? item.libelle : 'Envoyé';
+}
 function runEtatAffaireMigration(showFeedback){
   let migrated = 0;
   try{
@@ -1118,12 +1144,12 @@ function runEtatAffaireMigration(showFeedback){
       if(d.status==='Accepté'){
         d._legacyStatus = 'Accepté'; // filet de sécurité, conservé même si l'État de l'affaire n'est pas reconnu
         if(!d.etatAffaire && gagnee) d.etatAffaire = gagnee.libelle;
-        d.status = 'Envoyé';
+        d.status = defaultSentStatusLabel();
         migrated++;
       } else if(d.status==='Refusé'){
         d._legacyStatus = 'Refusé';
         if(!d.etatAffaire && perdue) d.etatAffaire = perdue.libelle;
-        d.status = 'Envoyé';
+        d.status = defaultSentStatusLabel();
         migrated++;
       }
       if(d.etatAffaire===undefined) d.etatAffaire = '';
@@ -1207,6 +1233,7 @@ const PARAM_LIST_DEFS = [
   {key:'civilites', label:'Civilités'},
   {key:'colisage', label:'Colisage'},
   {key:'etatAffaires', label:'État des affaires'},
+  {key:'statutsDevis', label:'Statuts des devis'},
   {key:'famillesArticles', label:'Familles articles'},
   {key:'famillesClients', label:'Familles clients'},
   {key:'sousFamillesClients', label:'Sous-familles clients'},
@@ -2138,6 +2165,14 @@ async function loadAll(){
       {id:uid(), code:'ANNULEE', libelle:'Annulée', outcome:'perdue'},
     ];
     state.paramLists._seededEtatAffaires = true;
+    persist('paramLists');
+  }
+  if((state.paramLists.statutsDevis||[]).length===0 && !state.paramLists._seededStatutsDevis){
+    state.paramLists.statutsDevis = [
+      {id:uid(), code:'BROUILLON', libelle:'Brouillon', role:'brouillon'},
+      {id:uid(), code:'ENVOYE', libelle:'Envoyé', role:'envoye'},
+    ];
+    state.paramLists._seededStatutsDevis = true;
     persist('paramLists');
   }
   // Migration : l'ancien statut de devis "Accepté"/"Refusé" devient l'État de l'affaire, le statut
@@ -5874,8 +5909,8 @@ function openClientDetail(id, scrollToSuivi){
               </select>
             </td>
             <td onclick="event.stopPropagation();">
-              <select onchange="clientDetailChangeStatus('${c.id}','${d.id}', this.value)" style="width:auto;padding:4px 8px;font-size:11.5px;font-weight:700;border-radius:20px;" class="status-pill status-${d.status}">
-                ${STATUTS.map(s=>`<option value="${s}" ${s===d.status?'selected':''}>${s}</option>`).join('')}
+              <select onchange="clientDetailChangeStatus('${c.id}','${d.id}', this.value)" style="width:auto;padding:4px 8px;font-size:11.5px;font-weight:700;border-radius:20px;background:${devisStatusColor(devisStatusRole(d)).bg};color:${devisStatusColor(devisStatusRole(d)).fg};border-color:transparent;" class="status-pill">
+                ${(state.paramLists.statutsDevis||[]).map(s=>`<option value="${escapeHtml(s.libelle)}" ${s.libelle===d.status?'selected':''}>${escapeHtml(s.libelle)}</option>`).join('')}
               </select>
             </td>
             <td onclick="event.stopPropagation();">
@@ -9280,6 +9315,7 @@ function renderParamListPanel(){
   const hasBrand = def.key==='famillesArticles';
   const hasFamille = def.key==='sousFamillesClients';
   const hasOutcome = def.key==='etatAffaires';
+  const hasRole = def.key==='statutsDevis';
   const items = (state.paramLists[def.key]||[]).slice().sort((a,b)=>(a.libelle||'').localeCompare(b.libelle||''));
   const familleLabel = (fid)=>{
     if(!fid) return '<span class="helper">Aucune famille</span>';
@@ -9287,6 +9323,7 @@ function renderParamListPanel(){
     return f ? escapeHtml(f.libelle) : '<span class="helper">Famille supprimée</span>';
   };
   const outcomeLabel = (o)=>({encours:'En cours', gagnee:'Affaire gagnée', perdue:'Affaire perdue'}[o]||'En cours');
+  const roleLabel = (r)=>({brouillon:'Brouillon (document en préparation)', envoye:'Envoyé (document finalisé)'}[r]||'Brouillon (document en préparation)');
   return `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
       <div style="font-weight:700;font-size:13px;">${escapeHtml(def.label)} <span class="helper" style="display:inline;">(${items.length})</span></div>
@@ -9294,10 +9331,11 @@ function renderParamListPanel(){
     </div>
     ${items.length===0?`<div class="helper" style="padding:14px 0;">Aucun élément pour l'instant.</div>`:`
     <div class="table-wrap"><table>
-      <thead><tr><th>Code</th><th>Libellé</th>${hasBrand?'<th>Fournisseur</th>':''}${hasFamille?'<th>Famille</th>':''}${hasOutcome?'<th>Catégorie</th>':''}<th></th></tr></thead>
+      <thead><tr><th>Code</th><th>Libellé</th>${hasBrand?'<th>Fournisseur</th>':''}${hasFamille?'<th>Famille</th>':''}${hasOutcome?'<th>Catégorie</th>':''}${hasRole?'<th>Rôle</th>':''}<th></th></tr></thead>
       <tbody>
         ${items.map(it=>{
           const oc = hasOutcome ? etatAffaireColor(it.outcome||'encours') : null;
+          const rc = hasRole ? devisStatusColor(it.role||'brouillon') : null;
           return `
           <tr>
             <td style="font-weight:600;font-family:'Space Grotesk';">${escapeHtml(it.code||'—')}</td>
@@ -9305,6 +9343,7 @@ function renderParamListPanel(){
             ${hasBrand?`<td>${it.brandId?`<span class="chip" style="background:${brandBg(it.brandId)};color:${brandText(it.brandId)};"><span class="sq"></span>${escapeHtml(brandName(it.brandId))}</span>`:'<span class="helper">Tous fournisseurs</span>'}</td>`:''}
             ${hasFamille?`<td>${familleLabel(it.familleId)}</td>`:''}
             ${hasOutcome?`<td><span class="status-pill" style="background:${oc.bg};color:${oc.fg};">${outcomeLabel(it.outcome||'encours')}</span></td>`:''}
+            ${hasRole?`<td><span class="status-pill" style="background:${rc.bg};color:${rc.fg};">${roleLabel(it.role||'brouillon')}</span></td>`:''}
             <td class="table-actions">
               <button class="btn btn-sm btn-ghost" onclick="openParamItemForm('${def.key}','${it.id}')">Modifier</button>
               <button class="btn btn-sm btn-ghost btn-danger" onclick="deleteParamItem('${def.key}','${it.id}')">Suppr.</button>
@@ -9324,6 +9363,7 @@ function openParamItemForm(listKey, id){
   const hasBrand = listKey==='famillesArticles';
   const hasFamille = listKey==='sousFamillesClients';
   const hasOutcome = listKey==='etatAffaires';
+  const hasRole = listKey==='statutsDevis';
   const it = id ? (state.paramLists[listKey]||[]).find(x=>x.id===id) : null;
   openModal(`
     <div class="modal-head"><h3>${it?'Modifier':'Ajouter'} — ${escapeHtml(def.label)}</h3><button class="close-x" onclick="closeModal()">✕</button></div>
@@ -9351,6 +9391,13 @@ function openParamItemForm(listKey, id){
         </select>
         <div class="helper" style="margin-top:4px;">Détermine comment cet état est pris en compte dans le CA, le Rapport et le Tableau de bord — le libellé lui-même reste entièrement personnalisable.</div>
       </div>`:''}
+      ${hasRole?`<div class="field"><label>Rôle</label>
+        <select id="pi_role">
+          <option value="brouillon" ${(!it||it.role==='brouillon'||!it.role)?'selected':''}>Brouillon (document encore en préparation, modifiable librement)</option>
+          <option value="envoye" ${it&&it.role==='envoye'?'selected':''}>Envoyé (document finalisé, compte dans les devis en cours)</option>
+        </select>
+        <div class="helper" style="margin-top:4px;">Détermine comment ce statut est pris en compte dans le Tableau de bord et les relances — le libellé lui-même reste entièrement personnalisable.</div>
+      </div>`:''}
     </div>
     <div class="modal-foot">
       ${it?`<button class="btn btn-danger" onclick="deleteParamItem('${listKey}','${it.id}')" style="margin-right:auto;">Supprimer</button>`:''}
@@ -9370,11 +9417,13 @@ function saveParamItem(listKey, id){
   const familleId = familleEl ? (familleEl.value || null) : undefined;
   const outcomeEl = document.getElementById('pi_outcome');
   const outcome = outcomeEl ? outcomeEl.value : undefined;
+  const roleEl = document.getElementById('pi_role');
+  const role = roleEl ? roleEl.value : undefined;
   state.paramLists[listKey] = state.paramLists[listKey] || [];
   if(id){
-    Object.assign(state.paramLists[listKey].find(x=>x.id===id), {code, libelle, ...(brandEl?{brandId}:{}), ...(familleEl?{familleId}:{}), ...(outcomeEl?{outcome}:{})});
+    Object.assign(state.paramLists[listKey].find(x=>x.id===id), {code, libelle, ...(brandEl?{brandId}:{}), ...(familleEl?{familleId}:{}), ...(outcomeEl?{outcome}:{}), ...(roleEl?{role}:{})});
   } else {
-    state.paramLists[listKey].push({id:uid(), code, libelle, ...(brandEl?{brandId}:{}), ...(familleEl?{familleId}:{}), ...(outcomeEl?{outcome}:{})});
+    state.paramLists[listKey].push({id:uid(), code, libelle, ...(brandEl?{brandId}:{}), ...(familleEl?{familleId}:{}), ...(outcomeEl?{outcome}:{}), ...(roleEl?{role}:{})});
   }
   persist('paramLists');
   closeModal();
@@ -9710,11 +9759,11 @@ function matchBrandByLabel(label){
 }
 function matchStatutByLabel(label){
   const norm = (label||'').trim().toLowerCase();
-  if(!norm) return 'Brouillon';
-  const exact = STATUTS.find(s=>s.toLowerCase()===norm);
-  if(exact) return exact;
-  if(/envoy/.test(norm)) return 'Envoyé';
-  return 'Brouillon';
+  if(!norm) return defaultDraftStatusLabel();
+  const exact = (state.paramLists.statutsDevis||[]).find(s=>(s.libelle||'').toLowerCase()===norm);
+  if(exact) return exact.libelle;
+  if(/envoy|sent/.test(norm)) return defaultSentStatusLabel();
+  return defaultDraftStatusLabel();
 }
 function matchEtatAffaireByLabel(label){
   const norm = (label||'').trim().toLowerCase();
@@ -9997,8 +10046,8 @@ function renderDevisListInner(){
             </select>
           </td>
           <td onclick="event.stopPropagation();">
-            <select onchange="changeDevisStatus('${d.id}', this.value)" style="width:auto;padding:4px 8px;font-size:11.5px;font-weight:700;border-radius:20px;" class="status-pill status-${d.status}">
-              ${STATUTS.map(s=>`<option value="${s}" ${s===d.status?'selected':''}>${s}</option>`).join('')}
+            <select onchange="changeDevisStatus('${d.id}', this.value)" style="width:auto;padding:4px 8px;font-size:11.5px;font-weight:700;border-radius:20px;background:${devisStatusColor(devisStatusRole(d)).bg};color:${devisStatusColor(devisStatusRole(d)).fg};border-color:transparent;" class="status-pill">
+              ${(state.paramLists.statutsDevis||[]).map(s=>`<option value="${escapeHtml(s.libelle)}" ${s.libelle===d.status?'selected':''}>${escapeHtml(s.libelle)}</option>`).join('')}
             </select>
           </td>
           <td onclick="event.stopPropagation();">
@@ -11038,7 +11087,7 @@ function openImportedDevisReview(parsed, filename){
     date: parsed.date || todayStr(),
     validUntil: parsed.validUntil || defaultValidUntil(parsed.type||'Devis', parsed.date||todayStr()),
     validUntilAuto: !parsed.validUntil,
-    status: 'Brouillon',
+    status: defaultDraftStatusLabel(),
     etatAffaire: '',
     destinataire: '',
     apporteurAffaire: '',
@@ -11229,7 +11278,7 @@ function openDevisTemplateForm(id){
     date: todayStr(),
     validUntil: '',
     validUntilAuto: false,
-    status: 'Brouillon',
+    status: defaultDraftStatusLabel(),
     etatAffaire: '',
     destinataire: '',
     apporteurAffaire: '',
@@ -11281,7 +11330,7 @@ function duplicateTemplateToDevis(id){
     date: todayStr(),
     validUntil: defaultValidUntil('Devis', todayStr()),
     validUntilAuto: true,
-    status: 'Brouillon',
+    status: defaultDraftStatusLabel(),
     etatAffaire: '',
     destinataire: '',
     apporteurAffaire: '',
@@ -11341,7 +11390,7 @@ function openDevisForm(id, presetClientId){
     date: todayStr(),
     validUntil: defaultValidUntil('Devis', todayStr()),
     validUntilAuto: true,
-    status: 'Brouillon',
+    status: defaultDraftStatusLabel(),
     etatAffaire: '',
     destinataire: '',
     apporteurAffaire: '',
@@ -11454,7 +11503,7 @@ function duplicateDraftDevis(){
   clone.id = uid();
   clone.number = previewNextDevisNumber(clone.type||'Devis');
   clone.isNew = true;
-  clone.status = 'Brouillon';
+  clone.status = defaultDraftStatusLabel();
   clone.etatAffaire = ''; // un duplicata repart « en cours » : il n'hérite pas de l'état Gagné / Perdu de l'original
   delete clone._legacyStatus;
   clone.date = todayStr();
@@ -11524,7 +11573,7 @@ function generateDevisInstallateur(){
   clone.id = uid();
   clone.number = previewNextDevisNumber(clone.type||'Devis');
   clone.isNew = true;
-  clone.status = 'Brouillon';
+  clone.status = defaultDraftStatusLabel();
   clone.etatAffaire = '';
   delete clone._legacyStatus;
   clone.date = todayStr();
@@ -13228,7 +13277,7 @@ function openDevisHistoryModal(){
       <td style="font-weight:${isCurrent?'700':'600'};">${escapeHtml(d.number)}${isCurrent?' <span class="helper">(ouvert actuellement)</span>':''}</td>
       <td>${fmtDate(d.date)}</td>
       <td>${escapeHtml(c?clientDisplayName(c):'—')}</td>
-      <td><span class="status-pill status-${d.status}">${escapeHtml(d.status)}</span></td>
+      <td><span class="status-pill" style="background:${devisStatusColor(devisStatusRole(d)).bg};color:${devisStatusColor(devisStatusRole(d)).fg};">${escapeHtml(d.status)}</span></td>
       <td class="num" style="font-weight:600;">${fmtMoney(devisTotal(d).ht)}</td>
       <td>${!isCurrent?`<button type="button" class="btn btn-sm btn-ghost" onclick="closeModal(); openDevisForm('${d.id}');">Ouvrir</button>`:''}</td>
     </tr>`;
@@ -13319,7 +13368,7 @@ function confirmSaveDevisNewVersion(){
   draft.versionBase = base;
   draft.number = newNumber;
   draft.numberEditedManually = false;
-  draft.status = 'Brouillon';
+  draft.status = defaultDraftStatusLabel();
   draft.etatAffaire = '';
   draft.history = (Array.isArray(prev.history) ? prev.history.slice() : []).concat([{ ts, ...byField(), type:'new_version', detail:newNumber, from:prev.number, changes }]);
   finalizeSaveDraftDevis(true, devisSaveKeepOpen);
@@ -13409,7 +13458,7 @@ function restoreDevisVersion(docId, versionId){
   restored.versionBase = devisVersionBase(doc);
   restored.number = newNumber;
   restored.numberEditedManually = false;
-  restored.status = 'Brouillon';
+  restored.status = defaultDraftStatusLabel();
   restored.etatAffaire = '';
   restored.createdAt = doc.createdAt;
   restored.suiviNotes = doc.suiviNotes || [];
@@ -14425,11 +14474,11 @@ function escapeHtmlBody(s){
 }
 function markDevisSent(id){
   const d = state.devis.find(x=>x.id===id);
-  if(!d || d.status==='Envoyé') return;
+  if(!d || isDevisEnvoye(d)) return;
   const old = d.status;
-  d.status = 'Envoyé';
+  d.status = defaultSentStatusLabel();
   d.history = Array.isArray(d.history) ? d.history : [];
-  d.history.push({ ts: new Date().toISOString(), ...byField(), type:'modified', changes:[`Statut : ${old||'—'} → Envoyé (via Enregistrer et envoyer)`] });
+  d.history.push({ ts: new Date().toISOString(), ...byField(), type:'modified', changes:[`Statut : ${old||'—'} → ${d.status} (via Enregistrer et envoyer)`] });
   persist('devis');
 }
 async function confirmSendDevisMail(id, soleBrandId){
@@ -14708,7 +14757,7 @@ function computeRapportData(brandId, year, month){
   const devisForBrand = muDevis().filter(d=> periodMatchesReport(d.date,year,month) && (d.lines||[]).some(l=>l.brandId===brandId));
   const lineAmount = (d)=> (d.lines||[]).filter(l=>l.brandId===brandId).reduce((s,l)=>s+lineTotalHT(l, d.destinataire),0);
   // « En cours » = brouillon ou envoyé, ET ni gagné ni perdu : sinon un devis gagné/perdu (statut « Envoyé ») figurerait aussi ici, en doublon
-  const enCours = devisForBrand.filter(d=>(d.status==='Brouillon'||d.status==='Envoyé') && !isDevisWon(d) && !isDevisLostOrAbandoned(d));
+  const enCours = devisForBrand.filter(d=>!isDevisWon(d) && !isDevisLostOrAbandoned(d));
   const gagnes = devisForBrand.filter(d=>isDevisWon(d));
   const perdus = devisForBrand.filter(d=>isDevisLostOrAbandoned(d));   // perdus + abandonnés
   const montantEnCours = enCours.reduce((s,d)=>s+lineAmount(d),0);
@@ -15959,7 +16008,7 @@ function computeSuiviRelances(){
   const relanceDateBasis = ui.relanceDevisDateBasis||'sent';
   const relanceRefDate = (d)=> relanceDateBasis==='date' ? d.date : devisSentDate(d);
   const devisARelancer = muDevis().filter(d=>{
-    if(d.status!=='Envoyé' || isDevisWon(d) || isDevisLost(d)) return false;
+    if(!isDevisEnvoye(d) || isDevisWon(d) || isDevisLost(d)) return false;
     const etat = (d.etatAffaire||'').trim().toLowerCase();
     if(etat && !relanceEtatsAutorises.includes(etat)) return false;
     const days = daysSince(relanceRefDate(d));
@@ -16454,7 +16503,7 @@ function runAssistantCommand(raw){
     return;
   }
   if(/\brelance|relancer\b/.test(n) && client){
-    const relance = muDevis().filter(d=>d.clientId===client.id && d.status==='Envoyé' && !isDevisWon(d) && !isDevisLost(d)).sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];
+    const relance = muDevis().filter(d=>d.clientId===client.id && isDevisEnvoye(d) && !isDevisWon(d) && !isDevisLost(d)).sort((a,b)=>(b.date||'').localeCompare(a.date||''))[0];
     const t = relance ? createTache(Object.assign(tacheRelanceDevisData(relance), dateInfo?{echeance:dateInfo.date}:{}))
                        : createTache({ titre:`Relancer ${clientDisplayName(client)}`, clientId:client.id, echeance: dateInfo?dateInfo.date:addDaysISO(1), source:'assistant' });
     ui.assistantResult = `Tâche créée : « ${escapeHtml(t.titre)} »${t.echeance?' pour le '+fmtDate(t.echeance):''}.`;
@@ -16820,7 +16869,7 @@ function renderDashboard(){
 
   const accepted = state.devis.filter(d=>isDevisWon(d) && yearOf(d.date)===y && dashMonthMatches(d.date) && inDashboardScope(d));
   const caTotal = accepted.reduce((s,d)=>s+devisTotal(d).ht,0);
-  const nbDevisEnCours = state.devis.filter(d=>(d.status==='Envoyé'||d.status==='Brouillon') && !isDevisWon(d) && !isDevisLost(d) && inDashboardScope(d)).length;
+  const nbDevisEnCours = state.devis.filter(d=>!isDevisWon(d) && !isDevisLost(d) && inDashboardScope(d)).length;
   const panierMoyen = accepted.length ? caTotal/accepted.length : 0;
   const nbVisites = dashboardVisitsList(y, cmId, brandFilter, clientFilter).length;
 
@@ -17095,7 +17144,7 @@ function drillDownAccepted(year, cmId, brandFilter, clientFilter){
 function drillDownEnCours(cmId, brandFilter, clientFilter){
   modalNavLabel('drillDownEnCours', arguments);
   const inScope = dashScopeFilter(cmId, brandFilter, clientFilter);
-  const list = state.devis.filter(d=>(d.status==='Envoyé'||d.status==='Brouillon') && !isDevisWon(d) && !isDevisLost(d) && inScope(d));
+  const list = state.devis.filter(d=>!isDevisWon(d) && !isDevisLost(d) && inScope(d));
   openDevisDrillDownModal('Devis en cours', dashScopeDescription(null, cmId, brandFilter, clientFilter), list);
 }
 function drillDownBrand(year, cmId, brandFilter, clientFilter, targetBrandId){
