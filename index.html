@@ -9221,6 +9221,7 @@ function renderParametres(){
           <div class="field"><label>Prochain numéro de marché</label><input type="number" id="s_nextNumberMarche" value="${s.nextNumberMarche||1}" min="1" step="1"></div>
         </div>
         <div class="helper" style="margin-top:-8px;margin-bottom:14px;">Le prochain devis sera numéroté <strong>${escapeHtml(s.initiales||'')}${s.initiales?'-':''}${s.nextNumberDevis||s.nextNumber||1}</strong>, le prochain marché <strong>${escapeHtml(s.initiales||'')}${s.initiales?'-':''}${s.nextNumberMarche||1}</strong>. Modifiez le numéro de départ pour continuer votre numérotation existante.</div>
+        <button class="btn" onclick="assignInitialsToOldDevis()" title="Renseigne vos initiales (ci-dessus) comme auteur sur tous les devis qui n'en ont pas encore, dans la colonne « Par »">Attribuer mes initiales aux anciens devis sans auteur</button>
         <div class="divider"></div>
         <div class="section-title">Validité par défaut</div>
         <div class="field-row">
@@ -17477,6 +17478,22 @@ function muDevisAuthor(d){
 function muShowDevisAuthor(){
   return multiUserEnabled() || (state.devis||[]).some(d=>muDevisAuthor(d));
 }
+function assignInitialsToOldDevis(){
+  const initiales = (state.settings.initiales||'').trim();
+  if(!initiales){
+    showToast('Renseignez d\'abord vos initiales ci-dessus, puis enregistrez.');
+    return;
+  }
+  const sansAuteur = (state.devis||[]).filter(d=>!muDevisAuthor(d));
+  if(sansAuteur.length===0){
+    showToast('Tous les devis ont déjà un auteur.');
+    return;
+  }
+  sansAuteur.forEach(d=>{ d.createdBy = initiales; });
+  persist('devis');
+  render();
+  showToast(`${sansAuteur.length} devis mis à jour avec vos initiales (${initiales}).`);
+}
 function muDevisAuthorChip(d){
   const who = muDevisAuthor(d);
   if(!who) return '<span class="helper" title="Créé avant le mode multi-utilisateurs">—</span>';
@@ -17612,7 +17629,12 @@ function muLogoSrc(){
   const m = renderSidebar.toString().match(/data:image\/png;base64,[A-Za-z0-9+\/=]+/);
   return m ? m[0] : '';
 }
-function muInitials(nom){ return (nom||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase(); }
+function muInitials(nom){
+  const n = (nom||'').trim();
+  if(!n) return '?';
+  if(!/\s/.test(n) && n.length<=4) return n.toUpperCase();
+  return n.split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+}
 const MU_COLORS = ['#2977D9','#E63946','#06A77D','#8338EC','#F3722C','#277DA1','#C9184A','#43AA8B'];
 function muColorFor(u){ const i = Math.max(0,(state.users||[]).findIndex(x=>x.id===u.id)); return MU_COLORS[i % MU_COLORS.length]; }
 function renderLoginScreen(){
