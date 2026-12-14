@@ -1098,6 +1098,8 @@ function etatAffaireOutcome(d){
   if(d._legacyStatus==='Refusé') return 'perdue';
   return 'encours';
 }
+function isDevisTypeDoc(d){ return (d.type||'Devis')!=='Marché'; } // "Devis" au sens strict (hors Marchés), utilisé pour exclure les marchés des calculs du tableau de bord
+function isMarcheTypeDoc(d){ return (d.type||'Devis')==='Marché'; }
 function isDevisWon(d){ return etatAffaireOutcome(d)==='gagnee'; }
 function isDevisLost(d){ return etatAffaireOutcome(d)==='perdue'; }
 function etatAffaireColor(outcome){
@@ -9649,34 +9651,38 @@ function consumeNextDevisNumber(type){
 
 /* ============================= DEVIS : LISTE ============================= */
 function renderDevis(){
-  const subTab = ui.devisSubTab || 'liste';
+  const subTab = ui.devisSubTab || 'devis';
   const subTabs = [
-    {key:'liste', label:'Devis / Marchés'},
+    {key:'devis', label:'Devis'},
+    {key:'marches', label:'Marchés'},
     {key:'modeles', label:'Modèles de devis'},
   ];
+  const isListTab = subTab==='devis' || subTab==='marches';
+  const docType = subTab==='marches' ? 'Marché' : 'Devis';
   const showIf = (key)=> subTab===key ? '' : 'display:none;';
+  const nbDocsThisTab = muDevis().filter(d=>(d.type||'Devis')===docType).length;
   return `
   <div class="topbar">
     <div>
       <h1>Devis / Marchés</h1>
-      <div class="sub">${muDevis().length} document(s) créé(s)${muScopeCommercialId()?' — '+escapeHtml(muScopeLabel()):''}</div>
+      <div class="sub">${isListTab?`${nbDocsThisTab} ${docType.toLowerCase()}(s) créé(s)`:`${muDevis().length} document(s) créé(s)`}${muScopeCommercialId()?' — '+escapeHtml(muScopeLabel()):''}</div>
       <div class="pill-select" style="margin-top:10px;">
         ${subTabs.map(t=>`<button class="${subTab===t.key?'active':''}" onclick="ui.devisSubTab='${t.key}'; render();">${escapeHtml(t.label)}</button>`).join('')}
       </div>
     </div>
-    ${subTab==='liste'?`
+    ${isListTab?`
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <button class="btn" onclick="openImportModalDevis()">⇪ Importer (Excel / CSV)</button>
-      <button class="btn" onclick="openImportDevisPdfPicker()" title="Recrée un devis à partir d'un de vos PDF déjà exportés par ComAgentCo">⇪ Importer un devis (PDF)</button>
+      ${subTab==='devis'?`<button class="btn" onclick="openImportModalDevis()">⇪ Importer (Excel / CSV)</button>
+      <button class="btn" onclick="openImportDevisPdfPicker()" title="Recrée un devis à partir d'un de vos PDF déjà exportés par ComAgentCo">⇪ Importer un devis (PDF)</button>`:''}
       <button class="btn" onclick="openExportFournisseurMois()" title="Exporte au format Excel les devis et marchés d'un fournisseur pour un mois donné">⇩ Export mensuel fournisseur (Excel)</button>
-      <button class="btn btn-primary" onclick="openDevisForm()">+ Nouveau devis</button>
+      <button class="btn btn-primary" onclick="openDevisForm(null, null, '${docType}')">+ Nouveau ${docType.toLowerCase()}</button>
     </div>`:`
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <button class="btn btn-primary" onclick="openDevisTemplateForm()">+ Nouveau modèle</button>
     </div>`}
   </div>
 
-    <div style="${showIf('liste')}">
+    <div style="${isListTab?'':'display:none;'}">
       <div style="display:flex;gap:12px;align-items:center;margin-bottom:14px;flex-wrap:wrap;">
         <div class="search-box" style="margin-bottom:0;">
           <span class="ic">⌕</span>
@@ -10006,7 +10012,8 @@ function isEtatATraiter(d){
   return (d.etatAffaire||'').toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase()==='a traiter';
 }
 function renderDevisListInner(){
-  let list = muDevis().slice();
+  const docType = ui.devisSubTab==='marches' ? 'Marché' : 'Devis';
+  let list = muDevis().filter(d=>(d.type||'Devis')===docType);
   if(ui.devisFilterEtats){
     list = list.filter(d=>{
       const val = (d.etatAffaire||'').trim() || '__empty__';
@@ -10033,7 +10040,7 @@ function renderDevisListInner(){
     }
     return sortDir==='asc' ? cmp : -cmp;
   });
-  if(list.length===0) return emptyState('▧','Aucun devis','Créez votre premier devis à partir de vos listes de prix.');
+  if(list.length===0) return emptyState('▧', docType==='Marché'?'Aucun marché':'Aucun devis', docType==='Marché'?'Créez votre premier marché à partir de vos listes de prix.':'Créez votre premier devis à partir de vos listes de prix.');
   const showAuthor = muShowDevisAuthor();
   return `
   <div class="card table-wrap"><table>
@@ -11408,15 +11415,15 @@ function renderDevisTemplates(){
   `}
   `;
 }
-function openDevisForm(id, presetClientId){
+function openDevisForm(id, presetClientId, presetType){
   devisFormTab = 'entete';
   modalNavLabel('openDevisForm', arguments);
   if(state.clients.length===0){ showToast('Ajoutez d\'abord un client.'); return; }
   const existing = id ? state.devis.find(x=>x.id===id) : null;
   draft = existing ? JSON.parse(JSON.stringify(existing)) : {
     id: uid(),
-    number: previewNextDevisNumber('Devis'),
-    type: 'Devis',
+    number: previewNextDevisNumber(presetType||'Devis'),
+    type: presetType||'Devis',
     objet: '',
     reference: '',
     clientId: presetClientId || '',
@@ -16564,7 +16571,7 @@ function refreshAssistantModal(){
 }
 
 /* ============================= DASHBOARD ============================= */
-let chartBrandInstance=null, chartClientInstance=null, chartCorrelationInstance=null, chartVisitesDeptInstance=null;
+let chartBrandInstance=null, chartClientInstance=null, chartCorrelationInstance=null, chartVisitesDeptInstance=null, chartMarchesBrandInstance=null;
 function caVvaBK(brandId){ return brandId || 'all'; }
 function caVvaCK(clientId){ return clientId || 'all'; }
 function caVvaMonthsRec(year, brandId, clientId){
@@ -16749,6 +16756,10 @@ const DASHBOARD_WIDGETS = [
   {id:'top-install', kind:'card', defaultSize:'md', group:'clients'},
   {id:'chart-correlation', kind:'card', defaultSize:'lg', group:'devis'},
   {id:'chart-visites-dept', kind:'card', defaultSize:'lg', group:'visites'},
+  {id:'kpi-marches-ca', kind:'kpi', defaultSize:'sm', group:'marches'},
+  {id:'kpi-marches-encours', kind:'kpi', defaultSize:'sm', group:'marches'},
+  {id:'chart-marches-brand', kind:'card', defaultSize:'md', group:'marches'},
+  {id:'table-marches', kind:'card', defaultSize:'lg', group:'marches'},
 ];
 const DASH_SIZE_COLS = {sm:1, md:2, lg:4};
 const DASHBOARD_SUBTABS = [
@@ -16756,6 +16767,7 @@ const DASHBOARD_SUBTABS = [
   {id:'clients', label:'Clients'},
   {id:'devis', label:'Devis'},
   {id:'visites', label:'Visites'},
+  {id:'marches', label:'Marchés'},
 ];
 function ensureDashboardLayout(){
   if(!state.dashboardLayout) state.dashboardLayout = {order:[], sizes:{}, heights:{}};
@@ -16897,7 +16909,11 @@ function renderDashboard(){
   const cmId = ui.dashboardCommercial;
   const brandFilter = ui.dashboardBrand || 'all';
   const clientFilter = ui.dashboardClient || 'all';
-  const inDashboardScope = d => devisMatchesCommercial(d, cmId)
+  const inDashboardScope = d => isDevisTypeDoc(d) && devisMatchesCommercial(d, cmId)
+    && (brandFilter==='all' || (d.lines||[]).some(l=>l.brandId===brandFilter))
+    && (clientFilter==='all' || d.clientId===clientFilter)
+    && clientMatchesDashboardFilters(state.clients.find(x=>x.id===d.clientId));
+  const inMarcheScope = d => isMarcheTypeDoc(d) && devisMatchesCommercial(d, cmId)
     && (brandFilter==='all' || (d.lines||[]).some(l=>l.brandId===brandFilter))
     && (clientFilter==='all' || d.clientId===clientFilter)
     && clientMatchesDashboardFilters(state.clients.find(x=>x.id===d.clientId));
@@ -16907,6 +16923,17 @@ function renderDashboard(){
   const nbDevisEnCours = state.devis.filter(d=>!isDevisWon(d) && !isDevisLost(d) && inDashboardScope(d)).length;
   const panierMoyen = accepted.length ? caTotal/accepted.length : 0;
   const nbVisites = dashboardVisitsList(y, cmId, brandFilter, clientFilter).length;
+
+  // Marchés : traités à part, jamais mélangés aux calculs ci-dessus (CA/panier moyen/en-cours "devis gagnés").
+  const acceptedMarches = state.devis.filter(d=>isDevisWon(d) && yearOf(d.date)===y && dashMonthMatches(d.date) && inMarcheScope(d));
+  const caMarches = acceptedMarches.reduce((s,d)=>s+devisTotal(d).ht,0);
+  const nbMarchesEnCours = state.devis.filter(d=>!isDevisWon(d) && !isDevisLost(d) && inMarcheScope(d)).length;
+  const marchesBrandRows = visibleBrands().slice().map(b=>{
+    let total = 0;
+    acceptedMarches.forEach(d=>{ (d.lines||[]).forEach(l=>{ if(l.brandId===b.id) total += lineTotalHT(l, d.destinataire); }); });
+    return {brand:b, total};
+  }).filter(r=>r.total>0).sort((a,b)=>b.total-a.total);
+  const scopedYearMarches = state.devis.filter(d=>yearOf(d.date)===y && dashMonthMatches(d.date) && inMarcheScope(d));
 
   // Nombre de devis/marchés par fournisseur, ventilé par apporteur d'affaire (toutes années confondues
   // sur l'année sélectionnée, tous statuts, dans le périmètre filtré ci-dessus).
@@ -16962,9 +16989,13 @@ function renderDashboard(){
     'chart-client': `<h3 style="margin:0 0 14px 0;font-size:15px;">Top clients <span class="helper" style="display:inline;">(${caSource==='vva'?'VVA':'devis gagnés'})</span></h3><div class="chart-wrap"><canvas id="chartClient"></canvas></div>`,
     'top-distrib': `<h3 style="margin:0 0 4px 0;font-size:15px;">Top clients distributeurs</h3><div class="helper" style="margin-bottom:12px;">CA ${y} (${caSource==='vva'?'VVA':'devis gagnés'}), société de famille Grossiste/Distributeur.</div>${topListHtml(topDistrib)}`,
     'top-install': `<h3 style="margin:0 0 4px 0;font-size:15px;">Top clients installateurs</h3><div class="helper" style="margin-bottom:12px;">CA ${y} (${caSource==='vva'?'VVA':'devis gagnés'}), société de famille Installateur.</div>${topListHtml(topInstall)}`,
-    'chart-correlation': `<h3 style="margin:0 0 4px 0;font-size:15px;">Corrélation devis réalisés / CA généré</h3><div class="helper" style="margin-bottom:12px;">Par mois sur ${y}${brandFilter!=='all'?` — ${escapeHtml(brandName(brandFilter))}`:''}${clientFilter!=='all'?` — ${escapeHtml(clientSocieteLabel(clientFilter))}`:''}. Barres : nombre de devis/marchés créés (tous statuts). Ligne : CA généré (devis gagnés).</div><div class="chart-wrap"><canvas id="chartCorrelation"></canvas></div>`,
+    'chart-correlation': `<h3 style="margin:0 0 4px 0;font-size:15px;">Corrélation devis réalisés / CA généré</h3><div class="helper" style="margin-bottom:12px;">Par mois sur ${y}${brandFilter!=='all'?` — ${escapeHtml(brandName(brandFilter))}`:''}${clientFilter!=='all'?` — ${escapeHtml(clientSocieteLabel(clientFilter))}`:''}. Barres : nombre de devis créés (tous statuts, hors marchés). Ligne : CA généré (devis gagnés).</div><div class="chart-wrap"><canvas id="chartCorrelation"></canvas></div>`,
     'chart-visites-dept': `<h3 style="margin:0 0 4px 0;font-size:15px;">Visites par département</h3><div class="helper" style="margin-bottom:12px;">Répartition des ${nbVisites} visite(s) de ce périmètre, par département du client visité.</div>${dashboardVisitsByDeptData(y, cmId, brandFilter, clientFilter).length===0?'<div class="helper">Aucune visite pour cette période.</div>':'<div class="chart-wrap"><canvas id="chartVisitesDept"></canvas></div>'}`,
-    'table-apporteur': `<h3 style="margin:0 0 4px 0;font-size:15px;">Nombre de devis/marchés par fournisseur et par apporteur d'affaire</h3><div class="helper" style="margin-bottom:12px;">Année ${y}${brandFilter!=='all'?` — ${escapeHtml(brandName(brandFilter))}`:''}${clientFilter!=='all'?` — ${escapeHtml(clientSocieteLabel(clientFilter))}`:''}, tous statuts confondus. Cliquez sur un nombre pour voir le détail.</div>${brandApporteurRows.length===0?'<div class="helper">Aucun devis/marché sur cette période pour ce périmètre.</div>':`<div class="table-wrap"><table><thead><tr><th>Fournisseur</th><th class="num">Agent</th><th class="num">Distributeur</th><th class="num">Non précisé</th><th class="num">Total</th></tr></thead><tbody>${brandApporteurRows.map(r=>`<tr><td style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', null)"><span class="chip" style="background:${brandBg(r.brand.id)};color:${brandText(r.brand.id)}"><span class="sq"></span>${escapeHtml(r.brand.name)}</span></td><td class="num" style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', 'Agent')">${r.agent}</td><td class="num" style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', 'Distributeur')">${r.distrib}</td><td class="num" style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', 'nonPrecise')">${r.nonPrecise}</td><td class="num" style="font-weight:700;cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', null)">${r.total}</td></tr>`).join('')}</tbody></table></div>`}`,
+    'table-apporteur': `<h3 style="margin:0 0 4px 0;font-size:15px;">Nombre de devis par fournisseur et par apporteur d'affaire</h3><div class="helper" style="margin-bottom:12px;">Année ${y}${brandFilter!=='all'?` — ${escapeHtml(brandName(brandFilter))}`:''}${clientFilter!=='all'?` — ${escapeHtml(clientSocieteLabel(clientFilter))}`:''}, tous statuts confondus (hors marchés). Cliquez sur un nombre pour voir le détail.</div>${brandApporteurRows.length===0?'<div class="helper">Aucun devis sur cette période pour ce périmètre.</div>':`<div class="table-wrap"><table><thead><tr><th>Fournisseur</th><th class="num">Agent</th><th class="num">Distributeur</th><th class="num">Non précisé</th><th class="num">Total</th></tr></thead><tbody>${brandApporteurRows.map(r=>`<tr><td style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', null)"><span class="chip" style="background:${brandBg(r.brand.id)};color:${brandText(r.brand.id)}"><span class="sq"></span>${escapeHtml(r.brand.name)}</span></td><td class="num" style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', 'Agent')">${r.agent}</td><td class="num" style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', 'Distributeur')">${r.distrib}</td><td class="num" style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', 'nonPrecise')">${r.nonPrecise}</td><td class="num" style="font-weight:700;cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', null)">${r.total}</td></tr>`).join('')}</tbody></table></div>`}`,
+    'kpi-marches-ca': `<div class="label">CA ${y} marchés (gagnés)</div><div class="value num">${fmtMoney(caMarches)}</div>`,
+    'kpi-marches-encours': `<div class="label">Marchés en cours</div><div class="value num">${nbMarchesEnCours}</div>`,
+    'chart-marches-brand': `<h3 style="margin:0 0 14px 0;font-size:15px;">CA marchés par fournisseur <span class="helper" style="display:inline;">(gagnés)</span></h3>${marchesBrandRows.length===0?'<div class="helper">Aucun CA marchés (gagnés) pour cette année.</div>':'<div class="chart-wrap"><canvas id="chartMarchesBrand"></canvas></div>'}`,
+    'table-marches': `<h3 style="margin:0 0 4px 0;font-size:15px;">Marchés par fournisseur</h3><div class="helper" style="margin-bottom:12px;">Année ${y}${brandFilter!=='all'?` — ${escapeHtml(brandName(brandFilter))}`:''}${clientFilter!=='all'?` — ${escapeHtml(clientSocieteLabel(clientFilter))}`:''}, tous statuts confondus. Cliquez sur un nombre pour voir le détail.</div>${(()=>{ const rows = visibleBrands().slice().sort((a,b)=>a.name.localeCompare(b.name)).map(b=>({brand:b, total:scopedYearMarches.filter(d=>(d.lines||[]).some(l=>l.brandId===b.id)).length})).filter(r=>r.total>0); return rows.length===0?'<div class="helper">Aucun marché sur cette période pour ce périmètre.</div>':`<div class="table-wrap"><table><thead><tr><th>Fournisseur</th><th class="num">Nombre de marchés</th></tr></thead><tbody>${rows.map(r=>`<tr style="cursor:pointer;" onclick="drillDownMarchesBrandAll(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}')"><td><span class="chip" style="background:${brandBg(r.brand.id)};color:${brandText(r.brand.id)}"><span class="sq"></span>${escapeHtml(r.brand.name)}</span></td><td class="num" style="font-weight:700;">${r.total}</td></tr>`).join('')}</tbody></table></div>`; })()}`,
   };
   const dashBlocked = brandFilter==='all' && clientFilter==='all';
   const renderDashCard = (id)=>{
@@ -16992,6 +17023,12 @@ function renderDashboard(){
     } else if(id==='kpi-visites'){
       styleExtra = 'cursor:pointer;';
       extraAttrs = ` onclick="openDashboardVisitsModal(${y}, '${cmId}', '${brandFilter}', '${clientFilter}')" title="Voir le détail des visites de ce périmètre"`;
+    } else if(id==='kpi-marches-ca'){
+      styleExtra = 'cursor:pointer;';
+      extraAttrs = ` onclick="drillDownMarchesAccepted(${y}, '${cmId}', '${brandFilter}', '${clientFilter}')" title="Voir le détail des marchés gagnés"`;
+    } else if(id==='kpi-marches-encours'){
+      styleExtra = 'cursor:pointer;';
+      extraAttrs = ` onclick="drillDownMarchesEnCours('${cmId}', '${brandFilter}', '${clientFilter}')" title="Voir le détail des marchés en cours"`;
     }
     const customHeight = state.dashboardLayout.heights && state.dashboardLayout.heights[id];
     const heightStyle = customHeight ? `height:${customHeight}px;overflow:auto;` : '';
@@ -17173,42 +17210,66 @@ function refreshDrillDownAfterChange(title, subtitle){
 function drillDownAccepted(year, cmId, brandFilter, clientFilter){
   modalNavLabel('drillDownAccepted', arguments);
   const inScope = dashScopeFilter(cmId, brandFilter, clientFilter);
-  const list = state.devis.filter(d=>isDevisWon(d) && yearOf(d.date)===year && dashMonthMatches(d.date) && inScope(d));
+  const list = state.devis.filter(d=>isDevisTypeDoc(d) && isDevisWon(d) && yearOf(d.date)===year && dashMonthMatches(d.date) && inScope(d));
   openDevisDrillDownModal(`CA ${year} — devis gagnés`, dashScopeDescription(year, cmId, brandFilter, clientFilter), list);
 }
 function drillDownEnCours(cmId, brandFilter, clientFilter){
   modalNavLabel('drillDownEnCours', arguments);
   const inScope = dashScopeFilter(cmId, brandFilter, clientFilter);
-  const list = state.devis.filter(d=>!isDevisWon(d) && !isDevisLost(d) && inScope(d));
+  const list = state.devis.filter(d=>isDevisTypeDoc(d) && !isDevisWon(d) && !isDevisLost(d) && inScope(d));
   openDevisDrillDownModal('Devis en cours', dashScopeDescription(null, cmId, brandFilter, clientFilter), list);
 }
 function drillDownBrand(year, cmId, brandFilter, clientFilter, targetBrandId){
   modalNavLabel('drillDownBrand', arguments);
   const inScope = dashScopeFilter(cmId, brandFilter, clientFilter);
-  const list = state.devis.filter(d=>yearOf(d.date)===year && dashMonthMatches(d.date) && inScope(d) && (d.lines||[]).some(l=>l.brandId===targetBrandId) && isDevisWon(d));
+  const list = state.devis.filter(d=>isDevisTypeDoc(d) && yearOf(d.date)===year && dashMonthMatches(d.date) && inScope(d) && (d.lines||[]).some(l=>l.brandId===targetBrandId) && isDevisWon(d));
   openDevisDrillDownModal(`${escapeHtml(brandName(targetBrandId))} — devis gagnés`, dashScopeDescription(year, cmId, brandFilter, clientFilter), list);
 }
 function drillDownClient(year, cmId, brandFilter, clientFilter, targetClientId){
   modalNavLabel('drillDownClient', arguments);
   const inScope = dashScopeFilter(cmId, brandFilter, clientFilter);
-  const list = state.devis.filter(d=>yearOf(d.date)===year && dashMonthMatches(d.date) && inScope(d) && d.clientId===targetClientId && isDevisWon(d));
+  const list = state.devis.filter(d=>isDevisTypeDoc(d) && yearOf(d.date)===year && dashMonthMatches(d.date) && inScope(d) && d.clientId===targetClientId && isDevisWon(d));
   openDevisDrillDownModal(`${escapeHtml(clientSocieteLabel(targetClientId))} — devis gagnés`, dashScopeDescription(year, cmId, brandFilter, clientFilter), list);
 }
 function drillDownMonth(year, month, cmId, brandFilter, clientFilter){
   modalNavLabel('drillDownMonth', arguments);
   const inScope = dashScopeFilter(cmId, brandFilter, clientFilter);
-  const list = state.devis.filter(d=>yearOf(d.date)===year && inScope(d) && parseInt((d.date||'').slice(5,7),10)===month);
+  const list = state.devis.filter(d=>isDevisTypeDoc(d) && yearOf(d.date)===year && inScope(d) && parseInt((d.date||'').slice(5,7),10)===month);
   const monthNames = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
-  openDevisDrillDownModal(`${monthNames[month-1]} ${year} — devis/marchés`, dashScopeDescription(null, cmId, brandFilter, clientFilter), list);
+  openDevisDrillDownModal(`${monthNames[month-1]} ${year} — devis`, dashScopeDescription(null, cmId, brandFilter, clientFilter), list);
 }
 function drillDownApporteur(year, cmId, brandFilter, clientFilter, targetBrandId, apporteur){
   modalNavLabel('drillDownApporteur', arguments);
   const inScope = dashScopeFilter(cmId, brandFilter, clientFilter);
-  let list = state.devis.filter(d=>yearOf(d.date)===year && dashMonthMatches(d.date) && inScope(d) && (d.lines||[]).some(l=>l.brandId===targetBrandId));
-  let label = `${brandName(targetBrandId)} — tous devis/marchés`;
+  let list = state.devis.filter(d=>isDevisTypeDoc(d) && yearOf(d.date)===year && dashMonthMatches(d.date) && inScope(d) && (d.lines||[]).some(l=>l.brandId===targetBrandId));
+  let label = `${brandName(targetBrandId)} — tous devis`;
   if(apporteur==='nonPrecise'){ list = list.filter(d=>d.apporteurAffaire!=='Agent' && d.apporteurAffaire!=='Distributeur'); label = `${brandName(targetBrandId)} — apporteur non précisé`; }
   else if(apporteur){ list = list.filter(d=>d.apporteurAffaire===apporteur); label = `${brandName(targetBrandId)} — apporteur ${apporteur}`; }
   openDevisDrillDownModal(escapeHtml(label), dashScopeDescription(year, cmId, brandFilter, clientFilter), list);
+}
+function drillDownMarchesAccepted(year, cmId, brandFilter, clientFilter){
+  modalNavLabel('drillDownMarchesAccepted', arguments);
+  const inScope = dashScopeFilter(cmId, brandFilter, clientFilter);
+  const list = state.devis.filter(d=>isMarcheTypeDoc(d) && isDevisWon(d) && yearOf(d.date)===year && dashMonthMatches(d.date) && inScope(d));
+  openDevisDrillDownModal(`CA ${year} — marchés gagnés`, dashScopeDescription(year, cmId, brandFilter, clientFilter), list);
+}
+function drillDownMarchesEnCours(cmId, brandFilter, clientFilter){
+  modalNavLabel('drillDownMarchesEnCours', arguments);
+  const inScope = dashScopeFilter(cmId, brandFilter, clientFilter);
+  const list = state.devis.filter(d=>isMarcheTypeDoc(d) && !isDevisWon(d) && !isDevisLost(d) && inScope(d));
+  openDevisDrillDownModal('Marchés en cours', dashScopeDescription(null, cmId, brandFilter, clientFilter), list);
+}
+function drillDownMarchesBrand(year, cmId, brandFilter, clientFilter, targetBrandId){
+  modalNavLabel('drillDownMarchesBrand', arguments);
+  const inScope = dashScopeFilter(cmId, brandFilter, clientFilter);
+  const list = state.devis.filter(d=>isMarcheTypeDoc(d) && yearOf(d.date)===year && dashMonthMatches(d.date) && inScope(d) && (d.lines||[]).some(l=>l.brandId===targetBrandId) && isDevisWon(d));
+  openDevisDrillDownModal(`${escapeHtml(brandName(targetBrandId))} — marchés gagnés`, dashScopeDescription(year, cmId, brandFilter, clientFilter), list);
+}
+function drillDownMarchesBrandAll(year, cmId, brandFilter, clientFilter, targetBrandId){
+  modalNavLabel('drillDownMarchesBrandAll', arguments);
+  const inScope = dashScopeFilter(cmId, brandFilter, clientFilter);
+  const list = state.devis.filter(d=>isMarcheTypeDoc(d) && yearOf(d.date)===year && dashMonthMatches(d.date) && inScope(d) && (d.lines||[]).some(l=>l.brandId===targetBrandId));
+  openDevisDrillDownModal(`${escapeHtml(brandName(targetBrandId))} — tous marchés`, dashScopeDescription(year, cmId, brandFilter, clientFilter), list);
 }
 
 function initDashboardCharts(){
@@ -17217,7 +17278,11 @@ function initDashboardCharts(){
   const cmId = ui.dashboardCommercial;
   const brandFilter = ui.dashboardBrand || 'all';
   const clientFilter = ui.dashboardClient || 'all';
-  const inDashboardScope = d => devisMatchesCommercial(d, cmId)
+  const inDashboardScope = d => isDevisTypeDoc(d) && devisMatchesCommercial(d, cmId)
+    && (brandFilter==='all' || (d.lines||[]).some(l=>l.brandId===brandFilter))
+    && (clientFilter==='all' || d.clientId===clientFilter)
+    && clientMatchesDashboardFilters(state.clients.find(x=>x.id===d.clientId));
+  const inMarcheScope = d => isMarcheTypeDoc(d) && devisMatchesCommercial(d, cmId)
     && (brandFilter==='all' || (d.lines||[]).some(l=>l.brandId===brandFilter))
     && (clientFilter==='all' || d.clientId===clientFilter)
     && clientMatchesDashboardFilters(state.clients.find(x=>x.id===d.clientId));
@@ -17225,13 +17290,16 @@ function initDashboardCharts(){
   if(chartClientInstance){ chartClientInstance.destroy(); chartClientInstance=null; }
   if(chartCorrelationInstance){ chartCorrelationInstance.destroy(); chartCorrelationInstance=null; }
   if(chartVisitesDeptInstance){ chartVisitesDeptInstance.destroy(); chartVisitesDeptInstance=null; }
+  if(chartMarchesBrandInstance){ chartMarchesBrandInstance.destroy(); chartMarchesBrandInstance=null; }
   const brandCanvas = document.getElementById('chartBrand');
   const clientCanvas = document.getElementById('chartClient');
   const correlationCanvas = document.getElementById('chartCorrelation');
   const visitesDeptCanvas = document.getElementById('chartVisitesDept');
-  if(!brandCanvas && !clientCanvas && !correlationCanvas && !visitesDeptCanvas) return;
+  const marchesBrandCanvas = document.getElementById('chartMarchesBrand');
+  if(!brandCanvas && !clientCanvas && !correlationCanvas && !visitesDeptCanvas && !marchesBrandCanvas) return;
 
   const acceptedYear = state.devis.filter(d=>isDevisWon(d) && yearOf(d.date)===y && dashMonthMatches(d.date) && inDashboardScope(d));
+  const acceptedMarchesYear = state.devis.filter(d=>isDevisWon(d) && yearOf(d.date)===y && dashMonthMatches(d.date) && inMarcheScope(d));
   const caSource = ui.dashboardCaSource||'devis';
 
   const brandData = visibleBrands(brandFilter!=='all'?brandFilter:null).filter(b=>brandFilter==='all'||b.id===brandFilter).map(b=>{
@@ -17313,13 +17381,13 @@ function initDashboardCharts(){
       if(m>=1 && m<=12) monthly[m-1].ca += devisTotal(d).ht;
     });
     if(scopedYearDevis.length===0){
-      correlationCanvas.parentElement.innerHTML = '<div class="helper" style="padding:40px 0;text-align:center;">Aucun devis/marché pour cette période.</div>';
+      correlationCanvas.parentElement.innerHTML = '<div class="helper" style="padding:40px 0;text-align:center;">Aucun devis pour cette période.</div>';
     } else {
       chartCorrelationInstance = new Chart(correlationCanvas, {
         data:{
           labels: monthNames,
           datasets:[
-            {type:'bar', label:'Nombre de devis/marchés', data:monthly.map(m=>m.nb), backgroundColor:'#B8863B', borderRadius:5, maxBarThickness:26, yAxisID:'yNb', order:2},
+            {type:'bar', label:'Nombre de devis', data:monthly.map(m=>m.nb), backgroundColor:'#B8863B', borderRadius:5, maxBarThickness:26, yAxisID:'yNb', order:2},
             {type:'line', label:'CA généré (€)', data:monthly.map(m=>m.ca), borderColor:'#2F6FBD', backgroundColor:'#2F6FBD', tension:0.3, pointRadius:3, yAxisID:'yCa', order:1}
           ]
         },
@@ -17361,6 +17429,39 @@ function initDashboardCharts(){
               const total = deptData.reduce((s,x)=>s+x.count,0);
               const pct = total ? (ctx.parsed/total*100) : 0;
               return `${ctx.label} : ${ctx.parsed} visite(s) (${pct.toFixed(1)}%)`;
+            }}}
+          }
+        }
+      });
+    }
+  }
+
+  if(marchesBrandCanvas){
+    const marchesBrandData = visibleBrands(brandFilter!=='all'?brandFilter:null).filter(b=>brandFilter==='all'||b.id===brandFilter).map(b=>{
+      let total = 0;
+      acceptedMarchesYear.forEach(d=>{ (d.lines||[]).forEach(l=>{ if(l.brandId===b.id) total += lineTotalHT(l, d.destinataire); }); });
+      return {id:b.id, label:b.name, value:total, color:brandColor(b.id)};
+    }).filter(x=>x.value>0).sort((a,b)=>b.value-a.value);
+    if(marchesBrandData.length===0){
+      marchesBrandCanvas.parentElement.innerHTML = '<div class="helper" style="padding:40px 0;text-align:center;">Aucun CA marchés (gagnés) pour cette année.</div>';
+    } else {
+      const marchesBrandTotalCa = marchesBrandData.reduce((s,x)=>s+x.value,0);
+      chartMarchesBrandInstance = new Chart(marchesBrandCanvas, {
+        type:'pie',
+        data:{labels:marchesBrandData.map(x=>x.label), datasets:[{data:marchesBrandData.map(x=>x.value), backgroundColor:marchesBrandData.map(x=>x.color), borderColor:'#fff', borderWidth:2}]},
+        options:{responsive:true, maintainAspectRatio:false,
+          onClick:(evt, elements)=>{
+            if(!elements.length) return;
+            const targetBrand = state.brands.find(b=>b.name===marchesBrandData[elements[0].index].label);
+            if(!targetBrand) return;
+            drillDownMarchesBrand(y, cmId, brandFilter, clientFilter, targetBrand.id);
+          },
+          onHover:(evt, elements)=>{ evt.native.target.style.cursor = elements.length ? 'pointer' : 'default'; },
+          plugins:{
+            legend:{display:true, position:'right', labels:{boxWidth:12, padding:10, font:{size:11}}},
+            tooltip:{callbacks:{label:(ctx)=>{
+              const pct = marchesBrandTotalCa ? (ctx.parsed/marchesBrandTotalCa*100) : 0;
+              return `${ctx.label} : ${fmtMoney(ctx.parsed)} (${pct.toFixed(1)}%)`;
             }}}
           }
         }
