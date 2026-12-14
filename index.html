@@ -9222,6 +9222,7 @@ function renderParametres(){
         </div>
         <div class="helper" style="margin-top:-8px;margin-bottom:14px;">Le prochain devis sera numéroté <strong>${escapeHtml(s.initiales||'')}${s.initiales?'-':''}${s.nextNumberDevis||s.nextNumber||1}</strong>, le prochain marché <strong>${escapeHtml(s.initiales||'')}${s.initiales?'-':''}${s.nextNumberMarche||1}</strong>. Modifiez le numéro de départ pour continuer votre numérotation existante.</div>
         <button class="btn" onclick="assignInitialsToOldDevis()" title="Renseigne vos initiales (ci-dessus) comme auteur sur tous les devis qui n'en ont pas encore, dans la colonne « Par »">Attribuer mes initiales aux anciens devis sans auteur</button>
+        <button class="btn" onclick="fixDuplicateDevisNumbers()" title="Détecte les devis/marchés qui partagent le même numéro (ex. suite à une duplication) et renumérote automatiquement les plus récents" style="margin-left:8px;">Corriger les numéros de devis en double</button>
         <div class="divider"></div>
         <div class="section-title">Validité par défaut</div>
         <div class="field-row">
@@ -9624,7 +9625,19 @@ function previewNextDevisNumber(type){
   return s.initiales ? `${s.initiales}-${n}` : String(n);
 }
 function consumeNextDevisNumber(type){
-  const number = previewNextDevisNumber(type);
+  let number = previewNextDevisNumber(type);
+  let guard = 0;
+  // Filet de sécurité : si le compteur a dérivé (ex. remis à zéro dans Paramètres, import, fusion…) et
+  // pointe vers un numéro déjà attribué, on avance jusqu'à trouver un numéro réellement libre, plutôt
+  // que de distribuer deux fois le même (cause du bug « deux marchés avec le même numéro »).
+  while((state.devis||[]).some(d=>d.number===number) && guard++<1000){
+    if(type==='Marché'){
+      state.settings.nextNumberMarche = (state.settings.nextNumberMarche||1) + 1;
+    } else {
+      state.settings.nextNumberDevis = (state.settings.nextNumberDevis||state.settings.nextNumber||1) + 1;
+    }
+    number = previewNextDevisNumber(type);
+  }
   if(type==='Marché'){
     state.settings.nextNumberMarche = (state.settings.nextNumberMarche||1) + 1;
   } else {
@@ -11522,6 +11535,7 @@ function duplicateDraftDevis(){
   const clone = JSON.parse(JSON.stringify(draft));
   clone.id = uid();
   clone.number = previewNextDevisNumber(clone.type||'Devis');
+  clone.numberEditedManually = false; // un duplicata repart avec un numéro automatique, même si l'original avait été renuméroté à la main — sinon il garde l'aperçu de numéro sans jamais le réserver, et un second duplicata (ou un nouveau devis) peut récupérer exactement le même numéro
   clone.isNew = true;
   clone.status = defaultDraftStatusLabel();
   clone.etatAffaire = ''; // un duplicata repart « en cours » : il n'hérite pas de l'état Gagné / Perdu de l'original
@@ -11592,6 +11606,7 @@ function generateDevisInstallateur(){
   const clone = JSON.parse(JSON.stringify(draft));
   clone.id = uid();
   clone.number = previewNextDevisNumber(clone.type||'Devis');
+  clone.numberEditedManually = false; // idem duplicateDraftDevis : repart avec un numéro automatique, même si l'original avait été renuméroté à la main
   clone.isNew = true;
   clone.status = defaultDraftStatusLabel();
   clone.etatAffaire = '';
@@ -17496,6 +17511,40 @@ function muDevisAuthor(d){
 }
 function muShowDevisAuthor(){
   return multiUserEnabled() || (state.devis||[]).some(d=>muDevisAuthor(d));
+}
+function findDuplicateDevisNumbers(){
+  const groups = {};
+  (state.devis||[]).forEach(d=>{ if(d.number){ (groups[d.number] = groups[d.number] || []).push(d); } });
+  return Object.values(groups).filter(g=>g.length>1);
+}
+function fixDuplicateDevisNumbers(){
+  const dupGroups = findDuplicateDevisNumbers();
+  if(dupGroups.length===0){
+    showToast('Aucun numéro en double trouvé.');
+    return;
+  }
+  let fixed = 0, skippedManual = 0;
+  dupGroups.forEach(g=>{
+    if(g.some(d=>d.numberEditedManually)){ skippedManual++; return; } // numéro choisi à la main sur l'un d'eux : on n'y touche pas
+    // on garde le numéro sur le document le plus ancien, et on renumérote les autres (les plus récents d'abord ne changent rien à l'ordre ici)
+    g.sort((a,b)=>muDevisCreatedTs(a).localeCompare(muDevisCreatedTs(b)) || String(a.id).localeCompare(String(b.id)));
+    g.slice(1).forEach(d=>{
+      const old = d.number;
+      const nn = consumeNextDevisNumber(d.type);
+      d.number = nn;
+      d.numberEditedManually = false;
+      d.history = Array.isArray(d.history) ? d.history : [];
+      d.history.push({ ts: new Date().toISOString(), ...byField(), type:'renumbered', detail:old, newNumber:nn, changes:[`Numéro corrigé (doublon) : ${old} → ${nn}`] });
+      fixed++;
+    });
+  });
+  persist('devis');
+  render();
+  if(fixed>0){
+    showToast(`${fixed} devis/marché(s) renuméroté(s) pour corriger ${skippedManual?dupGroups.length-skippedManual:dupGroups.length} doublon(s).${skippedManual?` ${skippedManual} groupe(s) laissé(s) tel quel (numéro modifié à la main).`:''}`, 6000);
+  } else {
+    showToast(`${skippedManual} doublon(s) détecté(s) mais laissé(s) tel quel (numéro modifié à la main sur l'un d'eux) — à corriger manuellement si besoin.`, 6000);
+  }
 }
 function assignInitialsToOldDevis(){
   const initiales = (state.settings.initiales||'').trim();
