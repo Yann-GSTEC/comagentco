@@ -16743,6 +16743,9 @@ function setCaVvaMonth(year, brandKey, clientKey, month, value){
 }
 // group: 'global' (visible en permanence, au-dessus des sous-onglets), 'fournisseurs' ou 'clients'
 // (visible uniquement sous le sous-onglet correspondant du tableau de bord).
+// Nombre de jours avant (ou après) la date de validité d'un marché à partir duquel il est considéré
+// « à renouveler » dans le tableau de bord.
+const MARCHE_RENOUVELLEMENT_FENETRE_JOURS = 60;
 const DASHBOARD_WIDGETS = [
   {id:'kpi-cavva', kind:'kpi', defaultSize:'sm', group:'global'},
   {id:'kpi-ca', kind:'kpi', defaultSize:'sm', group:'global'},
@@ -16758,6 +16761,7 @@ const DASHBOARD_WIDGETS = [
   {id:'chart-visites-dept', kind:'card', defaultSize:'lg', group:'visites'},
   {id:'kpi-marches-ca', kind:'kpi', defaultSize:'sm', group:'marches'},
   {id:'kpi-marches-encours', kind:'kpi', defaultSize:'sm', group:'marches'},
+  {id:'kpi-marches-renouveler', kind:'kpi', defaultSize:'sm', group:'marches'},
   {id:'chart-marches-brand', kind:'card', defaultSize:'md', group:'marches'},
   {id:'table-marches', kind:'card', defaultSize:'lg', group:'marches'},
 ];
@@ -16766,8 +16770,8 @@ const DASHBOARD_SUBTABS = [
   {id:'fournisseurs', label:'Fournisseurs'},
   {id:'clients', label:'Clients'},
   {id:'devis', label:'Devis'},
-  {id:'visites', label:'Visites'},
   {id:'marches', label:'Marchés'},
+  {id:'visites', label:'Visites'},
 ];
 function ensureDashboardLayout(){
   if(!state.dashboardLayout) state.dashboardLayout = {order:[], sizes:{}, heights:{}};
@@ -16934,6 +16938,14 @@ function renderDashboard(){
     return {brand:b, total};
   }).filter(r=>r.total>0).sort((a,b)=>b.total-a.total);
   const scopedYearMarches = state.devis.filter(d=>yearOf(d.date)===y && dashMonthMatches(d.date) && inMarcheScope(d));
+  // Marchés à renouveler : gagnés, avec une date de validité déjà dépassée ou proche (fenêtre de
+  // MARCHE_RENOUVELLEMENT_FENETRE_JOURS jours) — indépendant de l'année sélectionnée dans le tableau de
+  // bord, puisqu'il s'agit d'alerter sur une échéance réelle à venir, pas sur une période consultée.
+  const marchesARenouveler = state.devis.filter(d=>{
+    if(!inMarcheScope(d) || !isDevisWon(d) || !d.validUntil) return false;
+    const days = daysSince(d.validUntil);
+    return days!=null && days>=-MARCHE_RENOUVELLEMENT_FENETRE_JOURS;
+  }).map(d=>({ d, days: daysSince(d.validUntil) })).sort((a,b)=>b.days-a.days);
 
   // Nombre de devis/marchés par fournisseur, ventilé par apporteur d'affaire (toutes années confondues
   // sur l'année sélectionnée, tous statuts, dans le périmètre filtré ci-dessus).
@@ -16994,6 +17006,7 @@ function renderDashboard(){
     'table-apporteur': `<h3 style="margin:0 0 4px 0;font-size:15px;">Nombre de devis par fournisseur et par apporteur d'affaire</h3><div class="helper" style="margin-bottom:12px;">Année ${y}${brandFilter!=='all'?` — ${escapeHtml(brandName(brandFilter))}`:''}${clientFilter!=='all'?` — ${escapeHtml(clientSocieteLabel(clientFilter))}`:''}, tous statuts confondus (hors marchés). Cliquez sur un nombre pour voir le détail.</div>${brandApporteurRows.length===0?'<div class="helper">Aucun devis sur cette période pour ce périmètre.</div>':`<div class="table-wrap"><table><thead><tr><th>Fournisseur</th><th class="num">Agent</th><th class="num">Distributeur</th><th class="num">Non précisé</th><th class="num">Total</th></tr></thead><tbody>${brandApporteurRows.map(r=>`<tr><td style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', null)"><span class="chip" style="background:${brandBg(r.brand.id)};color:${brandText(r.brand.id)}"><span class="sq"></span>${escapeHtml(r.brand.name)}</span></td><td class="num" style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', 'Agent')">${r.agent}</td><td class="num" style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', 'Distributeur')">${r.distrib}</td><td class="num" style="cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', 'nonPrecise')">${r.nonPrecise}</td><td class="num" style="font-weight:700;cursor:pointer;" onclick="drillDownApporteur(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}', null)">${r.total}</td></tr>`).join('')}</tbody></table></div>`}`,
     'kpi-marches-ca': `<div class="label">CA ${y} marchés (gagnés)</div><div class="value num">${fmtMoney(caMarches)}</div>`,
     'kpi-marches-encours': `<div class="label">Marchés en cours</div><div class="value num">${nbMarchesEnCours}</div>`,
+    'kpi-marches-renouveler': `<div class="label">Marchés à renouveler</div><div class="value num" style="color:${marchesARenouveler.length?'var(--danger)':'inherit'};">${marchesARenouveler.length}</div>`,
     'chart-marches-brand': `<h3 style="margin:0 0 14px 0;font-size:15px;">CA marchés par fournisseur <span class="helper" style="display:inline;">(gagnés)</span></h3>${marchesBrandRows.length===0?'<div class="helper">Aucun CA marchés (gagnés) pour cette année.</div>':'<div class="chart-wrap"><canvas id="chartMarchesBrand"></canvas></div>'}`,
     'table-marches': `<h3 style="margin:0 0 4px 0;font-size:15px;">Marchés par fournisseur</h3><div class="helper" style="margin-bottom:12px;">Année ${y}${brandFilter!=='all'?` — ${escapeHtml(brandName(brandFilter))}`:''}${clientFilter!=='all'?` — ${escapeHtml(clientSocieteLabel(clientFilter))}`:''}, tous statuts confondus. Cliquez sur un nombre pour voir le détail.</div>${(()=>{ const rows = visibleBrands().slice().sort((a,b)=>a.name.localeCompare(b.name)).map(b=>({brand:b, total:scopedYearMarches.filter(d=>(d.lines||[]).some(l=>l.brandId===b.id)).length})).filter(r=>r.total>0); return rows.length===0?'<div class="helper">Aucun marché sur cette période pour ce périmètre.</div>':`<div class="table-wrap"><table><thead><tr><th>Fournisseur</th><th class="num">Nombre de marchés</th></tr></thead><tbody>${rows.map(r=>`<tr style="cursor:pointer;" onclick="drillDownMarchesBrandAll(${y}, '${cmId}', '${brandFilter}', '${clientFilter}', '${r.brand.id}')"><td><span class="chip" style="background:${brandBg(r.brand.id)};color:${brandText(r.brand.id)}"><span class="sq"></span>${escapeHtml(r.brand.name)}</span></td><td class="num" style="font-weight:700;">${r.total}</td></tr>`).join('')}</tbody></table></div>`; })()}`,
   };
@@ -17029,6 +17042,9 @@ function renderDashboard(){
     } else if(id==='kpi-marches-encours'){
       styleExtra = 'cursor:pointer;';
       extraAttrs = ` onclick="drillDownMarchesEnCours('${cmId}', '${brandFilter}', '${clientFilter}')" title="Voir le détail des marchés en cours"`;
+    } else if(id==='kpi-marches-renouveler'){
+      styleExtra = 'cursor:pointer;';
+      extraAttrs = ` onclick="openMarchesARenouvelerModal('${cmId}', '${brandFilter}', '${clientFilter}')" title="Voir les marchés déjà expirés ou qui arrivent bientôt à expiration, à renouveler pour l'année suivante"`;
     }
     const customHeight = state.dashboardLayout.heights && state.dashboardLayout.heights[id];
     const heightStyle = customHeight ? `height:${customHeight}px;overflow:auto;` : '';
@@ -17270,6 +17286,55 @@ function drillDownMarchesBrandAll(year, cmId, brandFilter, clientFilter, targetB
   const inScope = dashScopeFilter(cmId, brandFilter, clientFilter);
   const list = state.devis.filter(d=>isMarcheTypeDoc(d) && yearOf(d.date)===year && dashMonthMatches(d.date) && inScope(d) && (d.lines||[]).some(l=>l.brandId===targetBrandId));
   openDevisDrillDownModal(`${escapeHtml(brandName(targetBrandId))} — tous marchés`, dashScopeDescription(year, cmId, brandFilter, clientFilter), list);
+}
+function openMarchesARenouvelerModal(cmId, brandFilter, clientFilter){
+  modalNavLabel('openMarchesARenouvelerModal', arguments);
+  const inScope = dashScopeFilter(cmId, brandFilter, clientFilter);
+  const list = state.devis.filter(d=>{
+    if(!isMarcheTypeDoc(d) || !isDevisWon(d) || !d.validUntil || !inScope(d)) return false;
+    const days = daysSince(d.validUntil);
+    return days!=null && days>=-MARCHE_RENOUVELLEMENT_FENETRE_JOURS;
+  }).map(d=>({ d, days: daysSince(d.validUntil) })).sort((a,b)=>b.days-a.days);
+  renderMarchesARenouvelerModalBody(list);
+}
+function renderMarchesARenouvelerModalBody(list){
+  const rows = list.map(r=>{
+    const d = r.d;
+    const c = state.clients.find(x=>x.id===d.clientId);
+    const brandsInvolved = [...new Set((d.lines||[]).map(l=>l.brandId))].map(id=>state.brands.find(b=>b.id===id)).filter(Boolean);
+    const echeanceLabel = r.days>0 ? `Expiré depuis ${r.days} j` : (r.days===0 ? "Expire aujourd'hui" : `Expire dans ${-r.days} j`);
+    return `<tr style="cursor:pointer;" onclick="closeModal(); openDevisForm('${d.id}');">
+      <td style="font-weight:600;">${escapeHtml(d.number)}</td>
+      <td>${escapeHtml(c?clientSocieteLabel(c.id):'—')}</td>
+      <td>${escapeHtml(d.objet||'—')}</td>
+      <td>${brandsInvolved.map(b=>`<span class="chip" style="background:${brandBg(b.id)};color:${brandText(b.id)};margin-right:3px;"><span class="sq"></span>${escapeHtml(b.name)}</span>`).join('')||'—'}</td>
+      <td>${fmtDate(d.validUntil)}</td>
+      <td style="font-weight:700;color:var(--danger);">${echeanceLabel}</td>
+      <td class="num" style="font-weight:700;">${fmtMoney(devisTotal(d).ht)}</td>
+      <td onclick="event.stopPropagation();"><button class="btn btn-sm btn-brass" onclick="renouvelerMarcheFromList('${d.id}')" title="Ouvrir ce marché et en créer un duplicata (numéro et date de validité recalculés), à ajuster avant d'enregistrer">↻ Renouveler</button></td>
+    </tr>`;
+  }).join('');
+  openModal(`
+    <div class="modal-head"><h3>Marchés à renouveler</h3><button class="close-x" onclick="closeModal()">✕</button></div>
+    <div class="modal-body">
+      <div class="helper" style="margin-bottom:14px;">Marchés gagnés dont la date de validité est déjà dépassée ou se termine dans moins de ${MARCHE_RENOUVELLEMENT_FENETRE_JOURS} jours — à renouveler pour l'année suivante.</div>
+      ${list.length===0?'<div class="helper">Aucun marché à renouveler pour le moment.</div>':`
+      <div class="table-wrap"><table>
+        <thead><tr><th>N°</th><th>Client</th><th>Objet</th><th>Fournisseur(s)</th><th>Validité</th><th>Échéance</th><th class="num">Total HT</th><th></th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      <div class="helper" style="margin-top:10px;">Cliquez sur une ligne pour ouvrir le marché, ou sur « ↻ Renouveler » pour en créer directement un duplicata daté d'aujourd'hui (numéro et validité recalculés automatiquement — à vérifier avant d'enregistrer).</div>
+      `}
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal()">Fermer</button>
+    </div>
+  `);
+}
+function renouvelerMarcheFromList(id){
+  closeModal();
+  openDevisForm(id);
+  duplicateDraftDevis();
 }
 
 function initDashboardCharts(){
