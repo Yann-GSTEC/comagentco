@@ -16159,6 +16159,11 @@ function clientLastVisitDate(c){
   const dates = (c.history||[]).map(h=>h.date).filter(Boolean).sort();
   return dates.length ? dates[dates.length-1] : null;
 }
+/* Historique des relances par email d'un devis (bouton "🔁 Relancer", voir markDevisSent) — couvre aussi
+   bien les relances anciennes que les nouvelles, puisqu'elles sont toutes tracées de la même façon. */
+function devisRelanceHistory(d){
+  return (d.history||[]).filter(h=>(h.changes||[]).some(c=>/relance envoyée par email/i.test(c)));
+}
 // Calcul partagé des 3 listes de "Suivi et relances" (utilisé par la page elle-même et par
 // les suggestions automatiques de tâches, pour ne jamais diverger des seuils affichés à l'écran).
 function computeSuiviRelances(){
@@ -16195,16 +16200,25 @@ function computeSuiviRelances(){
   }).filter(r=>r.days==null || r.days>=relanceClientJours)
     .sort((a,b)=>(b.days==null?999999:b.days)-(a.days==null?999999:a.days));
 
-  return { devisARelancer, validiteExpiree, clientsNonVisites, relanceDateBasis };
+  // 4. Devis relancés : tout devis ayant reçu au moins un envoi de relance par email, du plus récent au plus ancien.
+  const devisRelances = muDevis().filter(d=>devisRelanceHistory(d).length>0)
+    .map(d=>{
+      const hist = devisRelanceHistory(d);
+      return { d, lastRelance: hist[hist.length-1].ts.slice(0,10), count: hist.length };
+    })
+    .sort((a,b)=>b.lastRelance.localeCompare(a.lastRelance));
+
+  return { devisARelancer, validiteExpiree, clientsNonVisites, devisRelances, relanceDateBasis };
 }
 function renderSuiviRelances(){
-  const expanded = ui.suiviRelancesExpanded||null; // 'devis' | 'validite' | 'clients' | null
+  const expanded = ui.suiviRelancesExpanded||null; // 'relances' | 'devis' | 'validite' | 'clients' | null
   const relanceDevisJours = ui.relanceDevisJours||15;
   const relanceClientJours = ui.relanceClientJours||60;
-  const { devisARelancer, validiteExpiree, clientsNonVisites, relanceDateBasis } = computeSuiviRelances();
+  const { devisARelancer, validiteExpiree, clientsNonVisites, devisRelances, relanceDateBasis } = computeSuiviRelances();
   const devisShown = expanded==='devis' ? devisARelancer : devisARelancer.slice(0,10);
   const validiteShown = expanded==='validite' ? validiteExpiree : validiteExpiree.slice(0,10);
   const clientsShown = expanded==='clients' ? clientsNonVisites : clientsNonVisites.slice(0,10);
+  const devisRelancesShown = expanded==='relances' ? devisRelances : devisRelances.slice(0,10);
 
   const toggleCard = (key)=> `ui.suiviRelancesExpanded=(ui.suiviRelancesExpanded==='${key}'?null:'${key}'); render();`;
 
@@ -16214,10 +16228,32 @@ function renderSuiviRelances(){
   </div>
 
   <div class="grid grid-4" style="margin-bottom:24px;">
+    <div class="card kpi" style="cursor:pointer;${expanded==='relances'?'box-shadow:0 0 0 2px var(--accent) inset;':''}" onclick="${toggleCard('relances')}"><div class="label">Devis relancés</div><div class="value num">${devisRelances.length}</div></div>
     <div class="card kpi" style="cursor:pointer;${expanded==='devis'?'box-shadow:0 0 0 2px var(--accent) inset;':''}" onclick="${toggleCard('devis')}"><div class="label">Devis à relancer</div><div class="value num" style="color:${devisARelancer.length?'var(--danger)':'inherit'};">${devisARelancer.length}</div></div>
     <div class="card kpi" style="cursor:pointer;${expanded==='validite'?'box-shadow:0 0 0 2px var(--accent) inset;':''}" onclick="${toggleCard('validite')}"><div class="label">Validités expirées</div><div class="value num" style="color:${validiteExpiree.length?'var(--danger)':'inherit'};">${validiteExpiree.length}</div></div>
     <div class="card kpi" style="cursor:pointer;${expanded==='clients'?'box-shadow:0 0 0 2px var(--accent) inset;':''}" onclick="${toggleCard('clients')}"><div class="label">Clients délaissés</div><div class="value num" style="color:${clientsNonVisites.length?'#D9782D':'inherit'};">${clientsNonVisites.length}</div></div>
   </div>
+
+  <div class="section-title">🔁 Devis relancés <span class="helper" style="display:inline;">— ont reçu au moins un envoi de relance par email (bouton "🔁 Relancer" d'un devis), anciens et nouveaux confondus</span></div>
+  ${devisRelances.length===0?emptyState('🔁',"Aucun devis relancé pour l'instant","Les devis envoyés une nouvelle fois avec le bouton \"🔁 Relancer\" apparaîtront ici."):`
+  <div class="card table-wrap" style="margin-bottom:6px;"><table>
+    <thead><tr><th>N°</th><th>Client</th><th>Objet</th><th>Dernière relance le</th><th class="num">Nb relances</th><th class="num">Total HT</th><th></th></tr></thead>
+    <tbody>
+      ${devisRelancesShown.map(r=>`
+        <tr style="cursor:pointer;" onclick="openDevisForm('${r.d.id}')">
+          <td style="font-weight:700;font-family:'Space Grotesk';">${escapeHtml(r.d.number)}</td>
+          <td>${escapeHtml(clientSocieteLabel(r.d.clientId))}</td>
+          <td>${escapeHtml(r.d.objet||'—')}</td>
+          <td>${fmtDate(r.lastRelance)}</td>
+          <td class="num" style="font-weight:700;">${r.count}</td>
+          <td class="num" style="font-weight:600;">${fmtMoney(devisTotal(r.d).ht)}</td>
+          <td onclick="event.stopPropagation();"><button class="btn btn-sm btn-brass" onclick="openDevisForm('${r.d.id}')">Relancer</button></td>
+        </tr>
+      `).join('')}
+    </tbody>
+  </table></div>
+  ${expanded!=='relances' && devisRelances.length>10?`<div class="helper" style="margin-bottom:28px;">${devisRelances.length-10} de plus — cliquez sur la carte "Devis relancés" ci-dessus pour tout voir.</div>`:'<div style="margin-bottom:28px;"></div>'}
+  `}
 
   <div class="section-title" style="display:flex;align-items:center;gap:10px;">
     <span>📨 Devis à relancer</span>
