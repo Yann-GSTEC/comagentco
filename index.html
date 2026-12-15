@@ -12252,7 +12252,7 @@ function devisLinesEditorHtml(){
           ${devisLinesColgroupHtml()}
           <thead><tr>
             <th style="width:26px;"></th>
-            ${DEVIS_LINES_COLUMNS.map(c=>`
+            ${devisLinesVisibleColumns().map(c=>`
               <th class="col-th" data-table="devisLines" data-key="${c.key}" style="${c.center?'text-align:center;':''}">
                 <span class="col-th-label">${escapeHtml(c.label)}</span>
                 <span class="col-resize-handle" onmousedown="startColResize(event,'devisLines')" title="Glisser pour redimensionner"></span>
@@ -12263,6 +12263,10 @@ function devisLinesEditorHtml(){
           <tbody id="d_linesBody">${devisLinesRowsHtml()}</tbody>
           ${(draft.lines||[]).some(l=>!l.isTitleLine)?`<tfoot id="d_linesFoot">${devisLinesFooterHtml()}</tfoot>`:''}
         </table>
+      </div>
+      <div style="position:relative;display:inline-block;">
+        <button type="button" class="btn btn-sm btn-ghost" style="margin-top:6px;" onclick="toggleDevisLinesColumnsMenu()">☰ Colonnes affichées</button>
+        ${devisLinesColumnsMenuHtml()}
       </div>
       <button type="button" class="btn btn-sm btn-ghost" style="margin-top:6px;" onclick="resetColumnPrefs('devisLines')">↺ Réinitialiser la largeur des colonnes</button>
       ${devisFrancoAlertHtml()}
@@ -12482,7 +12486,7 @@ function setDevisAttention(contactId){
 const DEVIS_LINES_COLUMNS = [
   {key:'typeManuel', label:'Type', defaultWidth:90},
   {key:'ref', label:'Code article', defaultWidth:70},
-  {key:'desig', label:'Désignation', defaultWidth:260, center:true},
+  {key:'desig', label:'Désignation', defaultWidth:260, center:true, required:true},
   {key:'delai', label:'Délai', defaultWidth:90},
   {key:'commentInterne', label:'Commentaire interne', defaultWidth:160},
   {key:'qty', label:'Qté', defaultWidth:110},
@@ -12493,8 +12497,51 @@ const DEVIS_LINES_COLUMNS = [
   {key:'pudistri', label:"Prix d'achat HT", defaultWidth:140},
   {key:'marge', label:'Marge %', defaultWidth:120},
   {key:'puclient', label:'Prix de vente conseillé HT', defaultWidth:150},
-  {key:'totalht', label:'Total HT', defaultWidth:115},
+  {key:'totalht', label:'Total HT', defaultWidth:115, required:true},
 ];
+/* Colonnes du tableau de saisie des lignes de devis masquées par cet utilisateur (préférence propre à
+   cet ordinateur/navigateur, comme les largeurs de colonnes ci-dessus) : chaque commercial peut ainsi
+   n'afficher que les colonnes qui lui sont utiles (ex. masquer « Commentaire interne »), sans effet sur
+   les autres utilisateurs ni sur le contenu réel des devis (les champs restent enregistrés). */
+function devisLinesHiddenCols(){
+  return new Set(state.settings.devisLinesHiddenCols || []);
+}
+function devisLinesVisibleColumns(){
+  const hidden = devisLinesHiddenCols();
+  return DEVIS_LINES_COLUMNS.filter(c=> c.required || !hidden.has(c.key));
+}
+function toggleDevisLinesColumn(key){
+  const col = DEVIS_LINES_COLUMNS.find(c=>c.key===key);
+  if(!col || col.required) return;
+  const hidden = devisLinesHiddenCols();
+  if(hidden.has(key)) hidden.delete(key); else hidden.add(key);
+  state.settings.devisLinesHiddenCols = Array.from(hidden);
+  persist('settings');
+  refreshDevisModal();
+}
+function toggleDevisLinesColumnsMenu(){
+  ui.devisLinesColsMenuOpen = !ui.devisLinesColsMenuOpen;
+  refreshDevisModal();
+}
+function devisLinesColumnsMenuHtml(){
+  if(!ui.devisLinesColsMenuOpen) return '';
+  const hidden = devisLinesHiddenCols();
+  const rows = DEVIS_LINES_COLUMNS.map(c=>{
+    const checked = c.required || !hidden.has(c.key);
+    return `<label style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:12.5px;${c.required?'opacity:.55;':'cursor:pointer;'}">
+      <input type="checkbox" ${checked?'checked':''} ${c.required?'disabled':''} onchange="toggleDevisLinesColumn('${c.key}')">
+      <span>${escapeHtml(c.label)}${c.required?' <span class="helper" style="display:inline;">(toujours affichée)</span>':''}</span>
+    </label>`;
+  }).join('');
+  return `<div id="d_linesColsMenu" style="position:absolute;z-index:60;margin-top:4px;padding:10px 14px;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.12);min-width:260px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+      <strong style="font-size:12.5px;">Colonnes affichées</strong>
+      <button type="button" class="btn btn-sm btn-ghost" style="padding:2px 6px;" onclick="toggleDevisLinesColumnsMenu()">✕</button>
+    </div>
+    <div class="helper" style="margin-bottom:6px;">Propre à cet ordinateur — n'affecte pas les autres utilisateurs ni le contenu du devis.</div>
+    ${rows}
+  </div>`;
+}
 function devisLinesColWidths(){
   const cols = getColumnOrder('devisLines', DEVIS_LINES_COLUMNS);
   const map = {};
@@ -12526,13 +12573,16 @@ function devisLinesFooterHtml(){
       default: return `<td style="${cellBase}"></td>`;
     }
   };
-  return `<tr><td style="${cellBase}"></td>${DEVIS_LINES_COLUMNS.map(cl=>cell(cl.key)).join('')}<td style="${cellBase}"></td></tr>`;
+  return `<tr><td style="${cellBase}"></td>${devisLinesVisibleColumns().map(cl=>cell(cl.key)).join('')}<td style="${cellBase}"></td></tr>`;
 }
 function devisLinesColgroupHtml(){
   const w = devisLinesColWidths();
-  return `<colgroup><col style="width:26px;">${DEVIS_LINES_COLUMNS.map(c=>`<col style="width:${w[c.key]}px;">`).join('')}<col style="width:40px;"></colgroup>`;
+  return `<colgroup><col style="width:26px;">${devisLinesVisibleColumns().map(c=>`<col style="width:${w[c.key]}px;">`).join('')}<col style="width:40px;"></colgroup>`;
 }
 function devisLinesRowsHtml(){
+  const visibleCols = devisLinesVisibleColumns();
+  const visibleKeys = new Set(visibleCols.map(c=>c.key));
+  const nVisible = visibleCols.length;
   return draft.lines.map((l,i)=>{
     const dragHandle = `<td class="devis-drag-handle-cell" draggable="true"
         ondragstart="devisLineDragStart(event,${i})" ondragover="devisLineDragOver(event)" ondragleave="devisLineDragLeave(event)" ondrop="devisLineDrop(event,${i})" ondragend="devisLineDragEnd(event)"
@@ -12541,7 +12591,7 @@ function devisLinesRowsHtml(){
       return `
       <tr data-title-row="1">
         ${dragHandle}
-        <td colspan="14" style="background:var(--surface-2);padding:4px 8px;">
+        <td colspan="${nVisible}" style="background:var(--surface-2);padding:4px 8px;">
           <div class="rich-editable" contenteditable="true" data-line-desig="${i}" data-placeholder="Titre de section ou commentaire libre…" style="font-weight:700;" oninput="draft.lines[${i}].designation=this.innerHTML;" onpaste="handleRichPaste(event)">${l.designation||''}</div>
         </td>
         <td><button class="btn btn-sm btn-ghost btn-danger" onclick="removeDevisLine(${i})">✕</button></td>
@@ -12551,7 +12601,7 @@ function devisLinesRowsHtml(){
       return `
       <tr data-subtotal-row="1" style="background:rgba(175,210,42,.18);">
         ${dragHandle}
-        <td colspan="13" style="padding:4px 8px;text-align:right;">
+        <td colspan="${nVisible-1}" style="padding:4px 8px;text-align:right;">
           <input type="text" value="${escapeHtml(l.designation||'Sous-total')}" placeholder="Sous-total" style="font-weight:700;text-align:right;background:transparent;border:1px solid transparent;" onfocus="this.style.borderColor='var(--line)';this.style.background='#fff';" onblur="this.style.borderColor='transparent';this.style.background='transparent';" onchange="draft.lines[${i}].designation=this.value;">
         </td>
         <td class="num" style="font-weight:800;">${fmtMoney(devisSubtotalAmount(i))}</td>
@@ -12569,27 +12619,31 @@ function devisLinesRowsHtml(){
     // plutôt que le pourcentage recalculé à partir du PU Client arrondi au centime (qui peut dériver
     // de quelques centièmes de point par simple effet d'arrondi monétaire).
     const displayMarge = (l.margeTarget!=null) ? l.margeTarget : m.pct;
-    return `
-    <tr data-reference="${escapeHtml(l.reference||'')}" title="Curseur sur cette ligne : F3 historique client, F4 département, F5 tous clients, F6 famille/sous-famille">
-      ${dragHandle}
-      <td><input type="text" value="${escapeHtml(l.typeManuel||'')}" placeholder="Type…" style="font-size:12px;" onchange="draft.lines[${i}].typeManuel=this.value;"></td>
-      <td style="position:relative;font-weight:700;font-family:'Space Grotesk';font-size:12px;">
+    const cellsByKey = {
+      typeManuel: `<td><input type="text" value="${escapeHtml(l.typeManuel||'')}" placeholder="Type…" style="font-size:12px;" onchange="draft.lines[${i}].typeManuel=this.value;"></td>`,
+      ref: `<td style="position:relative;font-weight:700;font-family:'Space Grotesk';font-size:12px;">
         <input type="text" value="${escapeHtml(l.reference||'')}" oninput="debouncedInlineRefSearch(this.value, ${i})" onchange="commitInlineRefEdit(${i}, this.value)" style="width:100%;font-weight:700;font-family:'Space Grotesk';font-size:12px;padding:2px 4px;border:1px solid transparent;background:transparent;" onfocus="this.style.borderColor='var(--line)';this.style.background='#fff';" onblur="this.style.borderColor='transparent';this.style.background='transparent';">
         ${l.prixNetApplied?'<span class="chip" style="background:var(--success, #3F8A7B);font-size:8px;padding:1px 5px;display:inline-block;margin-top:2px;" title="Prix net client appliqué automatiquement">Prix net</span>':''}
         <div id="inlineRefResults_${i}" class="autocomplete-list" style="position:absolute;top:100%;left:0;z-index:80;min-width:260px;"></div>
-      </td>
-      <td><div class="rich-editable" contenteditable="true" data-line-desig="${i}" data-placeholder="Désignation…" title="F3 historique prix (ce client) · F4 (département) · F5 (tous les clients) · F6 (famille / sous-famille)" oninput="draft.lines[${i}].designation=this.innerHTML;" onpaste="handleRichPaste(event)">${l.designation||''}</div>${l.complementInfo?`<div style="color:var(--brass);font-weight:600;font-size:11px;margin-top:2px;" title="Complément info du tarif — n'apparaît jamais sur le PDF">⚠ ${escapeHtml(l.complementInfo)}</div>`:''}</td>
-      <td><input type="text" value="${escapeHtml(l.delai||'')}" placeholder="Ex. 4 semaines" title="Apparaît sur le PDF si au moins une ligne a un délai renseigné" style="font-size:12px;" onchange="draft.lines[${i}].delai=this.value;"></td>
-      <td><input type="text" value="${escapeHtml(l.commentInterne||'')}" placeholder="Commentaire interne…" title="N'apparaît jamais sur le PDF ni l'Excel — usage interne uniquement" style="font-size:12px;" onchange="draft.lines[${i}].commentInterne=this.value; proposeSaveCommentInterneToTarif(${i});"></td>
-      <td><input type="number" data-nfmt="1" min="0" step="1" value="${l.qty}" style="font-weight:700;text-align:center;" onchange="devisLineSetQty(${i}, this.value)"></td>
-      <td><input type="number" data-nfmt="1" min="0" step="0.01" value="${l.prixUnitaire?l.prixUnitaire:''}" placeholder="0" onchange="draft.lines[${i}].prixUnitaire=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
-      <td><input type="number" min="0" max="100" step="0.01" value="${l.remisePct1?l.remisePct1:''}" placeholder="0" style="${rmStyle}" title="${rmTitle}" onchange="draft.lines[${i}].remisePct1=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
-      <td><input type="number" min="0" max="100" step="0.01" value="${l.remisePct2?l.remisePct2:''}" placeholder="0" style="${rmStyle}" title="${rmTitle}" onchange="draft.lines[${i}].remisePct2=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
-      <td><input type="number" min="0" max="100" step="0.01" value="${l.remisePct3?l.remisePct3:''}" placeholder="0" style="${rmStyle}" title="${rmTitle}" onchange="draft.lines[${i}].remisePct3=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>
-      <td><input type="number" data-nfmt="1" min="0" step="0.01" value="${(+lineDistribUnit(l))?(+lineDistribUnit(l)).toFixed(2):''}" placeholder="0.00" style="font-weight:600;${netOnDistri?'color:var(--info, #2F6FBD);font-weight:700;':(l.distribManuallySet?'color:var(--ink);font-weight:700;':'color:var(--ink-soft);')}" title="${netOnDistri?'Prix repris de la liste de prix nets du client (modifiable ici si besoin)':(l.distribManuallySet?'Prix d\'achat modifié manuellement — Remise 1 recalculée en conséquence':'Calculé à partir du PU Tarif et des remises — modifiable directement si besoin')}" onchange="devisLineSetDistrib(${i}, this.value)"></td>
-      <td><input type="number" step="0.01" value="${Math.abs(displayMarge)<0.005?'':(+displayMarge).toFixed(2)}" placeholder="0" title="${l.margeTarget!=null?'Marge cible demandée — peut différer de quelques centièmes du calcul réel après arrondi du Prix de vente conseillé HT à la centime.':''}" style="color:${displayMarge>=0?'var(--success)':'var(--danger)'};font-weight:800;font-size:12.5px;text-align:center;background:${displayMarge>=0?'rgba(63,138,123,.12)':'rgba(179,57,44,.1)'};border:1.5px solid ${displayMarge>=0?'var(--success)':'var(--danger)'};border-radius:6px;" onchange="devisLineSetMarge(${i}, this.value)"></td>
-      <td><input type="number" data-nfmt="1" min="0" step="0.01" value="${l.prixClient?l.prixClient:''}" placeholder="0" style="font-weight:600;${(netOnClient||l.prixClientAuto)?'color:var(--info, #2F6FBD);font-weight:700;':''}" title="${l.prixClientAuto?`Prix net de l'installateur${l.prixClientListe?' — liste « '+escapeHtml(l.prixClientListe)+' »':''}`:(netOnClient?'Prix repris de la liste de prix nets du client':'')}" onchange="devisLineSetClient(${i}, this.value)"></td>
-      <td class="num" style="font-weight:700;">${fmtMoney(lineTotalHT(l, draft.destinataire))}</td>
+      </td>`,
+      desig: `<td><div class="rich-editable" contenteditable="true" data-line-desig="${i}" data-placeholder="Désignation…" title="F3 historique prix (ce client) · F4 (département) · F5 (tous les clients) · F6 (famille / sous-famille)" oninput="draft.lines[${i}].designation=this.innerHTML;" onpaste="handleRichPaste(event)">${l.designation||''}</div>${l.complementInfo?`<div style="color:var(--brass);font-weight:600;font-size:11px;margin-top:2px;" title="Complément info du tarif — n'apparaît jamais sur le PDF">⚠ ${escapeHtml(l.complementInfo)}</div>`:''}</td>`,
+      delai: `<td><input type="text" value="${escapeHtml(l.delai||'')}" placeholder="Ex. 4 semaines" title="Apparaît sur le PDF si au moins une ligne a un délai renseigné" style="font-size:12px;" onchange="draft.lines[${i}].delai=this.value;"></td>`,
+      commentInterne: `<td><input type="text" value="${escapeHtml(l.commentInterne||'')}" placeholder="Commentaire interne…" title="N'apparaît jamais sur le PDF ni l'Excel — usage interne uniquement" style="font-size:12px;" onchange="draft.lines[${i}].commentInterne=this.value; proposeSaveCommentInterneToTarif(${i});"></td>`,
+      qty: `<td><input type="number" data-nfmt="1" min="0" step="1" value="${l.qty}" style="font-weight:700;text-align:center;" onchange="devisLineSetQty(${i}, this.value)"></td>`,
+      puTarif: `<td><input type="number" data-nfmt="1" min="0" step="0.01" value="${l.prixUnitaire?l.prixUnitaire:''}" placeholder="0" onchange="draft.lines[${i}].prixUnitaire=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>`,
+      remise1: `<td><input type="number" min="0" max="100" step="0.01" value="${l.remisePct1?l.remisePct1:''}" placeholder="0" style="${rmStyle}" title="${rmTitle}" onchange="draft.lines[${i}].remisePct1=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>`,
+      remise2: `<td><input type="number" min="0" max="100" step="0.01" value="${l.remisePct2?l.remisePct2:''}" placeholder="0" style="${rmStyle}" title="${rmTitle}" onchange="draft.lines[${i}].remisePct2=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>`,
+      remise3: `<td><input type="number" min="0" max="100" step="0.01" value="${l.remisePct3?l.remisePct3:''}" placeholder="0" style="${rmStyle}" title="${rmTitle}" onchange="draft.lines[${i}].remisePct3=parseFloat(this.value)||0; draft.lines[${i}].margeTarget=null; draft.lines[${i}].distribOverride=null; draft.lines[${i}].distribManuallySet=false; if(draft.lines[${i}].prixNetTarget==='distri'){ draft.lines[${i}].prixNetTarget=null; draft.lines[${i}].netPriceOverride=null; } checkFreeProductMention(draft.lines[${i}]); refreshDevisModal();"></td>`,
+      pudistri: `<td><input type="number" data-nfmt="1" min="0" step="0.01" value="${(+lineDistribUnit(l))?(+lineDistribUnit(l)).toFixed(2):''}" placeholder="0.00" style="font-weight:600;${netOnDistri?'color:var(--info, #2F6FBD);font-weight:700;':(l.distribManuallySet?'color:var(--ink);font-weight:700;':'color:var(--ink-soft);')}" title="${netOnDistri?'Prix repris de la liste de prix nets du client (modifiable ici si besoin)':(l.distribManuallySet?'Prix d\'achat modifié manuellement — Remise 1 recalculée en conséquence':'Calculé à partir du PU Tarif et des remises — modifiable directement si besoin')}" onchange="devisLineSetDistrib(${i}, this.value)"></td>`,
+      marge: `<td><input type="number" step="0.01" value="${Math.abs(displayMarge)<0.005?'':(+displayMarge).toFixed(2)}" placeholder="0" title="${l.margeTarget!=null?'Marge cible demandée — peut différer de quelques centièmes du calcul réel après arrondi du Prix de vente conseillé HT à la centime.':''}" style="color:${displayMarge>=0?'var(--success)':'var(--danger)'};font-weight:800;font-size:12.5px;text-align:center;background:${displayMarge>=0?'rgba(63,138,123,.12)':'rgba(179,57,44,.1)'};border:1.5px solid ${displayMarge>=0?'var(--success)':'var(--danger)'};border-radius:6px;" onchange="devisLineSetMarge(${i}, this.value)"></td>`,
+      puclient: `<td><input type="number" data-nfmt="1" min="0" step="0.01" value="${l.prixClient?l.prixClient:''}" placeholder="0" style="font-weight:600;${(netOnClient||l.prixClientAuto)?'color:var(--info, #2F6FBD);font-weight:700;':''}" title="${l.prixClientAuto?`Prix net de l'installateur${l.prixClientListe?' — liste « '+escapeHtml(l.prixClientListe)+' »':''}`:(netOnClient?'Prix repris de la liste de prix nets du client':'')}" onchange="devisLineSetClient(${i}, this.value)"></td>`,
+      totalht: `<td class="num" style="font-weight:700;">${fmtMoney(lineTotalHT(l, draft.destinataire))}</td>`,
+    };
+    const dataCells = DEVIS_LINES_COLUMNS.filter(c=>visibleKeys.has(c.key)).map(c=>cellsByKey[c.key]).join('');
+    return `
+    <tr data-reference="${escapeHtml(l.reference||'')}" title="Curseur sur cette ligne : F3 historique client, F4 département, F5 tous clients, F6 famille/sous-famille">
+      ${dragHandle}
+      ${dataCells}
       <td><button class="btn btn-sm btn-ghost btn-danger" onclick="removeDevisLine(${i})">✕</button></td>
     </tr>
   `;}).join('');
