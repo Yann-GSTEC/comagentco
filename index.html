@@ -9256,6 +9256,26 @@ function renderParametres(){
       </div>
     </div>
 
+    <div style="${showIf('envoi')}">
+      <div class="card card-pad">
+        <div class="section-title">Modèle de message de relance <span class="helper" style="display:inline;">— Vouvoiement</span></div>
+        <div class="helper" style="margin-bottom:10px;">
+          Texte utilisé par défaut par le bouton "🔁 Relancer" d'un devis déjà envoyé (modifiable au cas par cas à chaque relance). Mêmes variables disponibles que ci-dessus : <code>{greeting}</code>, <code>{prenom}</code>, <code>{nom}</code>, <code>{type}</code>, <code>{numero}</code>, <code>{objet}</code>.
+        </div>
+        <textarea id="s_emailRelanceTemplate" rows="5" style="margin-bottom:8px;">${escapeHtml(s.emailRelanceTemplate||DEFAULT_EMAIL_RELANCE_TEMPLATE)}</textarea>
+        <div style="display:flex;gap:8px;margin-bottom:18px;">
+          <button class="btn btn-sm btn-ghost" onclick="document.getElementById('s_emailRelanceTemplate').value=DEFAULT_EMAIL_RELANCE_TEMPLATE;">↺ Revenir au modèle par défaut</button>
+        </div>
+        <div class="divider"></div>
+        <div class="section-title">Modèle de message de relance — Tutoiement</div>
+        <textarea id="s_emailRelanceTemplateTu" rows="5" style="margin-bottom:8px;">${escapeHtml(s.emailRelanceTemplateTu||DEFAULT_EMAIL_RELANCE_TEMPLATE_TU)}</textarea>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-sm btn-brass" onclick="saveEmailRelanceTemplate()">Enregistrer les deux modèles</button>
+          <button class="btn btn-sm btn-ghost" onclick="document.getElementById('s_emailRelanceTemplateTu').value=DEFAULT_EMAIL_RELANCE_TEMPLATE_TU;">↺ Revenir au modèle par défaut</button>
+        </div>
+      </div>
+    </div>
+
     <div style="${showIf('synchro')}">
       <div class="card card-pad">
         <div class="section-title">Envoi des devis par email <span class="helper" style="display:inline;">— déjà actif, aucune configuration requise</span></div>
@@ -9456,6 +9476,16 @@ const DEFAULT_EMAIL_TEMPLATE_TU = `{greeting}
 Tu trouveras ci-joint notre {type} n° {numero}{objet}.
 
 N'hésite pas à revenir vers nous pour toute question.`;
+const DEFAULT_EMAIL_RELANCE_TEMPLATE = `{greeting}
+
+Je me permets de revenir vers vous au sujet de notre {type} n° {numero}{objet}, resté sans retour de votre part.
+
+Est-il toujours d'actualité ? N'hésitez pas à revenir vers nous pour toute question.`;
+const DEFAULT_EMAIL_RELANCE_TEMPLATE_TU = `{greeting}
+
+Je me permets de revenir vers toi au sujet de notre {type} n° {numero}{objet}, resté sans retour de ta part.
+
+Est-il toujours d'actualité ? N'hésite pas à revenir vers nous pour toute question.`;
 function attentionFirstName(d){
   // Prénom du contact « À l'attention de » : pris sur la fiche du contact si on le retrouve, sinon déduit du texte saisi
   const att = (d.attentionA||'').trim();
@@ -9484,6 +9514,17 @@ function buildDevisEmailBody(d, useTu){
   const template = useTu
     ? (state.settings.emailMessageTemplateTu || DEFAULT_EMAIL_TEMPLATE_TU)
     : (state.settings.emailMessageTemplate || DEFAULT_EMAIL_TEMPLATE);
+  return fillDevisEmailTemplate(template, d, useTu);
+}
+/* Même message qu'à l'envoi initial, mais à partir du modèle de relance dédié (Paramètres → Envoi) —
+   utilisé par le bouton "🔁 Relancer" d'un devis déjà envoyé. */
+function buildDevisRelanceEmailBody(d, useTu){
+  const template = useTu
+    ? (state.settings.emailRelanceTemplateTu || DEFAULT_EMAIL_RELANCE_TEMPLATE_TU)
+    : (state.settings.emailRelanceTemplate || DEFAULT_EMAIL_RELANCE_TEMPLATE);
+  return fillDevisEmailTemplate(template, d, useTu);
+}
+function fillDevisEmailTemplate(template, d, useTu){
   const prenom = attentionFirstName(d);
   let greeting;
   if(useTu){
@@ -9511,7 +9552,7 @@ function refreshSendDevisMailBody(devisId){
   const useTu = ui.sendDevisMailTu||false;
   // La signature est ajoutée automatiquement à l'envoi (voir confirmSendDevisMail / …Eml / …FallbackSimple) —
   // ne jamais la réintégrer ici, sous peine de la dupliquer.
-  box.value = buildDevisEmailBody(d, useTu);
+  box.value = ui.sendDevisMailRelance ? buildDevisRelanceEmailBody(d, useTu) : buildDevisEmailBody(d, useTu);
 }
 function saveEmailTemplate(){
   const val = document.getElementById('s_emailTemplate').value;
@@ -9520,6 +9561,14 @@ function saveEmailTemplate(){
   if(valTu) state.settings.emailMessageTemplateTu = valTu.value;
   persist('settings');
   showToast('Modèle de message enregistré.');
+}
+function saveEmailRelanceTemplate(){
+  const val = document.getElementById('s_emailRelanceTemplate').value;
+  state.settings.emailRelanceTemplate = val;
+  const valTu = document.getElementById('s_emailRelanceTemplateTu');
+  if(valTu) state.settings.emailRelanceTemplateTu = valTu.value;
+  persist('settings');
+  showToast('Modèle de message de relance enregistré.');
 }
 function saveSettings(){
   Object.assign(state.settings, {
@@ -11864,6 +11913,7 @@ function devisFormHtml(){
       <button class="btn" onclick="duplicateDevisToTemplate()" title="Enregistre les lignes et les notes de ce devis comme modèle réutilisable, dans le sous-onglet Modèles de devis">📐 Dupliquer en modèle de devis</button>
       <button class="btn" onclick="exportDevisPdf(draft);" title="Télécharge le PDF tel qu'affiché à l'écran, sans passer par l'étape d'enregistrement">⇩ Télécharger PDF</button>
       <button class="btn" onclick="exportDevisPdf(draft, 'preview');" title="Prévisualise le PDF tel qu'affiché à l'écran, sans passer par l'étape d'enregistrement">Aperçu du PDF</button>
+      ${(!draft.isNew && isDevisEnvoye(draft))?`<button class="btn" onclick="saveDraftAndOpenRelance();" title="Renvoie ce ${draft.type==='Marché'?'marché':'devis'} par email, avec les mêmes pièces jointes et un message de relance personnalisable (Paramètres → Envoi)">🔁 Relancer</button>`:''}
       <button class="btn btn-brass" onclick="saveDraftAndOpenSend();" title="Envoyer le devis par email (mode gratuit sans configuration, ou automatique si Outlook est connecté dans Paramètres)">✉ Enregistrer et envoyer</button>
       <button class="btn btn-primary" onclick="saveDraftDevis(null, true)">Enregistrer</button>
     </div>
@@ -14144,6 +14194,11 @@ function saveDraftAndOpenSend(){
   if(draft.lines.length===0){ showToast('Ajoutez au moins une ligne au devis.'); return; }
   saveDraftDevis((id)=>openSendDevisModal(id));
 }
+function saveDraftAndOpenRelance(){
+  if(!draft.clientId){ showToast('Sélectionnez un client.'); return; }
+  if(draft.lines.length===0){ showToast('Ajoutez au moins une ligne au devis.'); return; }
+  saveDraftDevis((id)=>openSendDevisModal(id, true));
+}
 function downloadDataUrl(dataUrl, filename){
   const a = document.createElement('a');
   a.href = dataUrl; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
@@ -14263,9 +14318,10 @@ async function devisExcelBase64(d){
   const { buf } = await buildDevisExcelWorkbook(d);
   return arrayBufferToBase64(buf);
 }
-function openSendDevisModal(id){
+function openSendDevisModal(id, isRelance){
   const d = state.devis.find(x=>x.id===id);
   if(!d){ showToast("Enregistrez le devis avant de l'envoyer."); return; }
+  ui.sendDevisMailRelance = !!isRelance;
   const c = state.clients.find(x=>x.id===d.clientId);
   // Priorité à l'email du contact visé par "À l'attention de" sur ce devis, sinon le contact principal de la société.
   const contacts = c ? (c.contacts||[]) : [];
@@ -14274,7 +14330,7 @@ function openSendDevisModal(id){
   const defaultSubject = (()=>{
     const brandLabels = [...new Set((d.lines||[]).map(l=>l.brandId))].filter(Boolean).map(id=>brandName(id)).filter(Boolean);
     const brandPrefix = brandLabels.length ? brandLabels.join(' + ')+' / ' : '';
-    return `${brandPrefix}${d.type||'Devis'} ${d.number}${d.objet?' / '+d.objet:''}`;
+    return `${isRelance?'Relance : ':''}${brandPrefix}${d.type||'Devis'} ${d.number}${d.objet?' / '+d.objet:''}`;
   })();
   const involvedBrandIds = [...new Set((d.lines||[]).map(l=>l.brandId))].filter(Boolean);
   const soleBrand = involvedBrandIds.length===1 ? state.brands.find(b=>b.id===involvedBrandIds[0]) : null;
@@ -14285,11 +14341,11 @@ function openSendDevisModal(id){
   // La signature n'est jamais intégrée ici dans le message modifiable : elle est ajoutée automatiquement
   // par chaque mode d'envoi au moment de l'envoi (voir confirmSendDevisMail / …Eml / …FallbackSimple) —
   // l'inclure aussi ici créerait une signature en double.
-  const defaultBody = buildDevisEmailBody(d, useTu);
+  const defaultBody = isRelance ? buildDevisRelanceEmailBody(d, useTu) : buildDevisEmailBody(d, useTu);
   const defaultCc = involvedBrandIds.map(bid=>{ const b=state.brands.find(x=>x.id===bid); return b?(b.emailCopieDevis||'').trim():''; }).filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(', ');
   const connected = !!state.settings.outlookAccountName;
   openModal(`
-    <div class="modal-head"><h3>Envoyer le devis ${escapeHtml(d.number)} par email</h3><button class="close-x" onclick="closeModal()">✕</button></div>
+    <div class="modal-head"><h3>${isRelance?'Relancer':'Envoyer'} le devis ${escapeHtml(d.number)} par email</h3><button class="close-x" onclick="closeModal()">✕</button></div>
     <div class="modal-body">
       ${connected?`
         <div class="helper" style="margin-bottom:12px;">Envoyé depuis <strong>${escapeHtml(state.settings.outlookAccountName)}</strong> — le PDF du devis est joint automatiquement, sans autre action de votre part.</div>
@@ -14571,7 +14627,16 @@ function escapeHtmlBody(s){
 }
 function markDevisSent(id){
   const d = state.devis.find(x=>x.id===id);
-  if(!d || isDevisEnvoye(d)) return;
+  if(!d) return;
+  if(isDevisEnvoye(d)){
+    // Devis déjà envoyé : une nouvelle validation d'envoi est une relance, tracée dans le suivi sans changer le statut.
+    if(ui.sendDevisMailRelance){
+      d.history = Array.isArray(d.history) ? d.history : [];
+      d.history.push({ ts: new Date().toISOString(), ...byField(), type:'modified', changes:['Relance envoyée par email'] });
+      persist('devis');
+    }
+    return;
+  }
   const old = d.status;
   d.status = defaultSentStatusLabel();
   d.history = Array.isArray(d.history) ? d.history : [];
@@ -16329,6 +16394,7 @@ function toggleTacheStatut(id){
 function deleteTache(id){
   if(!confirm('Supprimer cette tâche ?')) return;
   state.taches = (state.taches||[]).filter(x=>x.id!==id);
+  if(ui.tachesSelected) delete ui.tachesSelected[id];
   persist('taches');
   closeModal();
   render();
@@ -16415,20 +16481,51 @@ function saveTacheForm(){
   showToast('Tâche enregistrée.');
   render();
 }
-function renderTaches(){
-  const filter = ui.tachesFilter||'actives'; // 'actives' | 'retard' | 'faites' | 'toutes'
-  const all = muTaches().slice().sort((a,b)=>{
+function allTachesSorted(){
+  return muTaches().slice().sort((a,b)=>{
     if((a.statut==='fait') !== (b.statut==='fait')) return a.statut==='fait' ? 1 : -1;
     const ea = a.echeance||'9999-99-99', eb = b.echeance||'9999-99-99';
     return ea.localeCompare(eb);
   });
-  const list = all.filter(t=>{
+}
+function visibleTachesList(){
+  const filter = ui.tachesFilter||'actives';
+  return allTachesSorted().filter(t=>{
     if(filter==='faites') return t.statut==='fait';
     if(filter==='toutes') return true;
     if(t.statut==='fait') return false;
     if(filter==='retard') return tacheEcheanceInfo(t).overdue;
     return true; // 'actives'
   });
+}
+function toggleTacheSelect(id, checked){
+  ui.tachesSelected = ui.tachesSelected || {};
+  if(checked) ui.tachesSelected[id] = true; else delete ui.tachesSelected[id];
+  render();
+}
+function toggleTacheSelectAll(checked){
+  ui.tachesSelected = ui.tachesSelected || {};
+  const list = visibleTachesList();
+  if(checked) list.forEach(t=>{ ui.tachesSelected[t.id] = true; });
+  else list.forEach(t=>{ delete ui.tachesSelected[t.id]; });
+  render();
+}
+function deleteSelectedTaches(){
+  const ids = Object.keys(ui.tachesSelected||{}).filter(id=>ui.tachesSelected[id]);
+  if(ids.length===0) return;
+  if(!confirm(`Supprimer définitivement ${ids.length} tâche${ids.length>1?'s':''} ? Cette action est irréversible.`)) return;
+  state.taches = (state.taches||[]).filter(t=>!ids.includes(t.id));
+  ui.tachesSelected = {};
+  persist('taches');
+  render();
+}
+function renderTaches(){
+  const filter = ui.tachesFilter||'actives'; // 'actives' | 'retard' | 'faites' | 'toutes'
+  ui.tachesSelected = ui.tachesSelected || {};
+  const all = allTachesSorted();
+  const list = visibleTachesList();
+  const selectedCount = Object.values(ui.tachesSelected).filter(Boolean).length;
+  const allVisibleChecked = list.length>0 && list.every(t=>ui.tachesSelected[t.id]);
   const nEnRetard = all.filter(t=>t.statut!=='fait' && tacheEcheanceInfo(t).overdue).length;
   const nActives = all.filter(t=>t.statut!=='fait').length;
   const nFaites = all.filter(t=>t.statut==='fait').length;
@@ -16445,21 +16542,29 @@ function renderTaches(){
     <div class="card kpi"><div class="label">En retard</div><div class="value num" style="color:${nEnRetard?'var(--danger)':'inherit'};">${nEnRetard}</div></div>
     <div class="card kpi"><div class="label">Faites</div><div class="value num">${nFaites}</div></div>
   </div>
-  <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;">
+  <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;align-items:center;">
     ${tabBtn('actives','À faire')}
     ${tabBtn('retard','En retard', nEnRetard)}
     ${tabBtn('faites','Faites')}
     ${tabBtn('toutes','Toutes')}
+    ${selectedCount>0?`
+      <span style="margin-left:auto;display:flex;gap:8px;align-items:center;">
+        <strong>${selectedCount} sélectionnée${selectedCount>1?'s':''}</strong>
+        <button class="btn btn-sm btn-danger" onclick="deleteSelectedTaches()">🗑 Supprimer la sélection</button>
+        <button class="btn btn-sm btn-ghost" onclick="ui.tachesSelected={}; render();">Annuler</button>
+      </span>
+    `:''}
   </div>
   ${list.length===0?emptyState('✅','Rien à faire ici',"Aucune tâche ne correspond à ce filtre."):`
   <div class="card table-wrap"><table>
-    <thead><tr><th></th><th>Tâche</th><th>Client</th><th>Échéance</th><th></th></tr></thead>
+    <thead><tr><th onclick="event.stopPropagation();"><input type="checkbox" ${allVisibleChecked?'checked':''} onchange="toggleTacheSelectAll(this.checked)" title="Tout sélectionner / tout désélectionner"></th><th></th><th>Tâche</th><th>Client</th><th>Échéance</th><th></th></tr></thead>
     <tbody>
       ${list.map(t=>{
         const info = tacheEcheanceInfo(t);
         const c = tacheClient(t);
         return `
         <tr style="cursor:pointer;${t.statut==='fait'?'opacity:.55;':''}" onclick="openTacheForm('${t.id}')">
+          <td onclick="event.stopPropagation();"><input type="checkbox" ${ui.tachesSelected[t.id]?'checked':''} onchange="toggleTacheSelect('${t.id}', this.checked)"></td>
           <td onclick="event.stopPropagation();"><input type="checkbox" ${t.statut==='fait'?'checked':''} onchange="toggleTacheStatut('${t.id}')"></td>
           <td style="font-weight:600;${t.statut==='fait'?'text-decoration:line-through;':''}">${escapeHtml(t.titre)}${t.source?`<span class="helper" style="display:inline;"> · ${tacheSourceLabel(t.source)}</span>`:''}</td>
           <td>${c?escapeHtml(clientDisplayName(c)):'—'}</td>
