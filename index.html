@@ -16211,29 +16211,31 @@ function computeSuiviRelances(){
   return { devisARelancer, validiteExpiree, clientsNonVisites, devisRelances, relanceDateBasis };
 }
 function renderSuiviRelances(){
-  const expanded = ui.suiviRelancesExpanded||null; // 'relances' | 'devis' | 'validite' | 'clients' | null
+  const subTab = ui.suiviRelancesSubTab || 'relances'; // 'relances' | 'devis' | 'validite' | 'clients'
+  const expanded = !!ui.suiviRelancesExpanded; // "afficher tout" pour le sous-onglet actif uniquement
   const relanceDevisJours = ui.relanceDevisJours||15;
   const relanceClientJours = ui.relanceClientJours||60;
   const { devisARelancer, validiteExpiree, clientsNonVisites, devisRelances, relanceDateBasis } = computeSuiviRelances();
-  const devisShown = expanded==='devis' ? devisARelancer : devisARelancer.slice(0,10);
-  const validiteShown = expanded==='validite' ? validiteExpiree : validiteExpiree.slice(0,10);
-  const clientsShown = expanded==='clients' ? clientsNonVisites : clientsNonVisites.slice(0,10);
-  const devisRelancesShown = expanded==='relances' ? devisRelances : devisRelances.slice(0,10);
+  const devisShown = expanded ? devisARelancer : devisARelancer.slice(0,10);
+  const validiteShown = expanded ? validiteExpiree : validiteExpiree.slice(0,10);
+  const clientsShown = expanded ? clientsNonVisites : clientsNonVisites.slice(0,10);
+  const devisRelancesShown = expanded ? devisRelances : devisRelances.slice(0,10);
 
-  const toggleCard = (key)=> `ui.suiviRelancesExpanded=(ui.suiviRelancesExpanded==='${key}'?null:'${key}'); render();`;
+  const subTabs = [
+    {key:'relances', label:'Devis relancés', count: devisRelances.length},
+    {key:'devis', label:'Devis à relancer', count: devisARelancer.length},
+    {key:'validite', label:'Validités expirées', count: validiteExpiree.length},
+    {key:'clients', label:'Clients non visités', count: clientsNonVisites.length},
+  ];
+  const showIf = (key)=> subTab===key ? '' : 'display:none;';
+  const seeAllLink = (count)=> (!expanded && count>10)?`<div class="helper" style="margin-top:10px;">${count-10} de plus — <a href="#" onclick="event.preventDefault(); ui.suiviRelancesExpanded=true; render();">tout afficher</a></div>`:(expanded && count>10?`<div class="helper" style="margin-top:10px;"><a href="#" onclick="event.preventDefault(); ui.suiviRelancesExpanded=false; render();">réduire aux 10 plus urgents</a></div>`:'');
 
   return `
-  <div class="topbar"><div><h1>Suivi et relances</h1><div class="sub">Ce qui mérite votre attention : devis sans réponse, validités dépassées, clients délaissés — cliquez sur une carte pour voir le détail complet, sinon seules les 10 lignes les plus urgentes sont affichées.</div></div>
-    <button class="btn btn-brass" onclick="createSuggestedTachesForAll()">✅ Créer les tâches de relance manquantes</button>
-  </div>
+  <div class="topbar"><div><h1>Suivi et relances</h1><div class="sub">Ce qui mérite votre attention : devis sans réponse, validités dépassées, clients délaissés.</div></div></div>
 
-  <div class="grid grid-4" style="margin-bottom:24px;">
-    <div class="card kpi" style="cursor:pointer;${expanded==='relances'?'box-shadow:0 0 0 2px var(--accent) inset;':''}" onclick="${toggleCard('relances')}"><div class="label">Devis relancés</div><div class="value num">${devisRelances.length}</div></div>
-    <div class="card kpi" style="cursor:pointer;${expanded==='devis'?'box-shadow:0 0 0 2px var(--accent) inset;':''}" onclick="${toggleCard('devis')}"><div class="label">Devis à relancer</div><div class="value num" style="color:${devisARelancer.length?'var(--danger)':'inherit'};">${devisARelancer.length}</div></div>
-    <div class="card kpi" style="cursor:pointer;${expanded==='validite'?'box-shadow:0 0 0 2px var(--accent) inset;':''}" onclick="${toggleCard('validite')}"><div class="label">Validités expirées</div><div class="value num" style="color:${validiteExpiree.length?'var(--danger)':'inherit'};">${validiteExpiree.length}</div></div>
-    <div class="card kpi" style="cursor:pointer;${expanded==='clients'?'box-shadow:0 0 0 2px var(--accent) inset;':''}" onclick="${toggleCard('clients')}"><div class="label">Clients délaissés</div><div class="value num" style="color:${clientsNonVisites.length?'#D9782D':'inherit'};">${clientsNonVisites.length}</div></div>
-  </div>
+  <div class="pill-select" style="margin-bottom:18px;">${subTabs.map(t=>`<button class="${subTab===t.key?'active':''}" onclick="ui.suiviRelancesSubTab='${t.key}'; ui.suiviRelancesExpanded=false; render();">${escapeHtml(t.label)} (${t.count})</button>`).join('')}</div>
 
+  <div style="${showIf('relances')}">
   <div class="section-title">🔁 Devis relancés <span class="helper" style="display:inline;">— ont reçu au moins un envoi de relance par email (bouton "🔁 Relancer" d'un devis), anciens et nouveaux confondus</span></div>
   ${devisRelances.length===0?emptyState('🔁',"Aucun devis relancé pour l'instant","Les devis envoyés une nouvelle fois avec le bouton \"🔁 Relancer\" apparaîtront ici."):`
   <div class="card table-wrap" style="margin-bottom:6px;"><table>
@@ -16252,9 +16254,11 @@ function renderSuiviRelances(){
       `).join('')}
     </tbody>
   </table></div>
-  ${expanded!=='relances' && devisRelances.length>10?`<div class="helper" style="margin-bottom:28px;">${devisRelances.length-10} de plus — cliquez sur la carte "Devis relancés" ci-dessus pour tout voir.</div>`:'<div style="margin-bottom:28px;"></div>'}
+  ${seeAllLink(devisRelances.length)}
   `}
+  </div>
 
+  <div style="${showIf('devis')}">
   <div class="section-title" style="display:flex;align-items:center;gap:10px;">
     <span>📨 Devis à relancer</span>
     <select onchange="ui.relanceDevisDateBasis=this.value; render();" style="width:auto;padding:4px 8px;font-size:12.5px;">
@@ -16289,9 +16293,11 @@ function renderSuiviRelances(){
       }).join('')}
     </tbody>
   </table></div>
-  ${expanded!=='devis' && devisARelancer.length>10?`<div class="helper" style="margin-bottom:28px;">${devisARelancer.length-10} de plus — cliquez sur la carte "Devis à relancer" ci-dessus pour tout voir.</div>`:'<div style="margin-bottom:28px;"></div>'}
+  ${seeAllLink(devisARelancer.length)}
   `}
+  </div>
 
+  <div style="${showIf('validite')}">
   <div class="section-title">⏳ Validités expirées <span class="helper" style="display:inline;">— toujours "en cours" mais la date de validité est dépassée</span></div>
   ${validiteExpiree.length===0?emptyState('✅',"Aucune validité expirée","Tous vos devis en cours restent dans leur période de validité."):`
   <div class="card table-wrap" style="margin-bottom:6px;"><table>
@@ -16310,9 +16316,11 @@ function renderSuiviRelances(){
       `).join('')}
     </tbody>
   </table></div>
-  ${expanded!=='validite' && validiteExpiree.length>10?`<div class="helper" style="margin-bottom:28px;">${validiteExpiree.length-10} de plus — cliquez sur la carte "Validités expirées" ci-dessus pour tout voir.</div>`:'<div style="margin-bottom:28px;"></div>'}
+  ${seeAllLink(validiteExpiree.length)}
   `}
+  </div>
 
+  <div style="${showIf('clients')}">
   <div class="section-title" style="display:flex;align-items:center;gap:10px;">
     <span>🕸 Clients non visités depuis longtemps</span>
     <span class="helper" style="display:inline;">— aucune visite depuis plus de</span>
@@ -16333,8 +16341,9 @@ function renderSuiviRelances(){
       `).join('')}
     </tbody>
   </table></div>
-  ${expanded!=='clients' && clientsNonVisites.length>10?`<div class="helper">${clientsNonVisites.length-10} de plus — cliquez sur la carte "Clients délaissés" ci-dessus pour tout voir.</div>`:''}
+  ${seeAllLink(clientsNonVisites.length)}
   `}
+  </div>
   `;
 }
 
